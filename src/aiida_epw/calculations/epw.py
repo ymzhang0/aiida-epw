@@ -1150,8 +1150,13 @@ class EpwCalculation(NamelistsCalculation):
             )
         )
 
-    def stage_ph_parent(self, folder, settings, remote_list):
-        """Stage `ph.x` data needed by EPW into the local `save` directory."""
+    def stage_ph_parent(self, folder, settings, remote_copy_list):
+        """Copy `ph.x` data needed by EPW into the local `save` directory.
+
+        The phonon data is copied even when parent-folder symlinking is enabled.
+        This keeps ``save`` self-contained for stashing and restart, rather than
+        persisting links into a potentially cleaned parent work directory.
+        """
         if "parent_folder_ph" not in self.inputs:
             return
 
@@ -1165,81 +1170,89 @@ class EpwCalculation(NamelistsCalculation):
 
         use_hubbard_u = settings.pop("USE_HUBBARD_U", False)
 
-        prefix = self._PREFIX
-        outdir = PhCalculation._OUTPUT_SUBFOLDER
-        fildvscf = PhCalculation._DVSCF_PREFIX
-        fildyn = PhCalculation._OUTPUT_DYNAMICAL_MATRIX_PREFIX
         ph_path = self.get_parent_folder_path(parent_folder_ph)
 
-        remote_list.append(
+        remote_copy_list.append(
             (
                 parent_folder_ph.computer.uuid,
-                Path(ph_path, outdir, "_ph0", f"{prefix}.phsave").as_posix(),
-                self._FOLDER_SAVE,
+                Path(
+                    ph_path,
+                    PhCalculation._OUTPUT_SUBFOLDER,
+                    "_ph0",
+                    f"{self._PREFIX}.phsave",
+                ).as_posix(),
+                Path(self._FOLDER_SAVE, f"{self._PREFIX}.phsave").as_posix(),
             )
         )
 
         for iqpt in range(1, nqpt + 1):
-            q_dir = "" if iqpt == 1 else f"{prefix}.q_{iqpt}"
-            remote_list.append(
+            q_dir = "" if iqpt == 1 else f"{self._PREFIX}.q_{iqpt}"
+            remote_copy_list.append(
                 (
                     parent_folder_ph.computer.uuid,
                     Path(
                         ph_path,
-                        outdir,
+                        PhCalculation._OUTPUT_SUBFOLDER,
                         "_ph0",
                         q_dir,
-                        f"{prefix}.{fildvscf}1",
+                        f"{self._PREFIX}.{PhCalculation._DVSCF_PREFIX}1",
                     ).as_posix(),
-                    Path(self._FOLDER_SAVE, f"{prefix}.dvscf_q{iqpt}").as_posix(),
+                    Path(self._FOLDER_SAVE, f"{self._PREFIX}.dvscf_q{iqpt}").as_posix(),
                 )
             )
-            remote_list.append(
+            remote_copy_list.append(
                 (
                     parent_folder_ph.computer.uuid,
-                    Path(ph_path, f"{fildyn}{iqpt}").as_posix(),
-                    Path(self._FOLDER_SAVE, f"{prefix}.dyn_q{iqpt}").as_posix(),
+                    Path(
+                        ph_path,
+                        f"{PhCalculation._OUTPUT_DYNAMICAL_MATRIX_PREFIX}{iqpt}",
+                    ).as_posix(),
+                    Path(self._FOLDER_SAVE, f"{self._PREFIX}.dyn_q{iqpt}").as_posix(),
                 )
             )
             if use_hubbard_u:
-                remote_list.append(
+                remote_copy_list.append(
                     (
                         parent_folder_ph.computer.uuid,
                         Path(
                             ph_path,
-                            outdir,
+                            PhCalculation._OUTPUT_SUBFOLDER,
                             "_ph0",
                             q_dir,
-                            f"{prefix}.dnsscf",
+                            f"{self._PREFIX}.dnsscf",
                         ).as_posix(),
-                        Path(self._FOLDER_SAVE, f"{prefix}.dnsscf_q{iqpt}").as_posix(),
+                        Path(
+                            self._FOLDER_SAVE, f"{self._PREFIX}.dnsscf_q{iqpt}"
+                        ).as_posix(),
                     )
                 )
-                remote_list.append(
+                remote_copy_list.append(
                     (
                         parent_folder_ph.computer.uuid,
                         Path(
                             ph_path,
-                            outdir,
+                            PhCalculation._OUTPUT_SUBFOLDER,
                             "_ph0",
                             q_dir,
-                            f"{prefix}.dnsbare",
+                            f"{self._PREFIX}.dnsbare",
                         ).as_posix(),
-                        Path(self._FOLDER_SAVE, f"{prefix}.dnsbare_q{iqpt}").as_posix(),
+                        Path(
+                            self._FOLDER_SAVE, f"{self._PREFIX}.dnsbare_q{iqpt}"
+                        ).as_posix(),
                     )
                 )
 
         if use_hubbard_u:
-            remote_list.append(
+            remote_copy_list.append(
                 (
                     parent_folder_ph.computer.uuid,
                     Path(
                         ph_path,
-                        outdir,
-                        f"{prefix}.save",
+                        PhCalculation._OUTPUT_SUBFOLDER,
+                        f"{self._PREFIX}.save",
                         "occup.txt",
                     ).as_posix(),
-                    Path(self._FOLDER_SAVE, f"{prefix}.occup").as_posix(),
+                    Path(self._FOLDER_SAVE, f"{self._PREFIX}.occup").as_posix(),
                 )
             )
 
@@ -1370,7 +1383,7 @@ class EpwCalculation(NamelistsCalculation):
 
         self.stage_nscf_parent(folder, settings, remote_list)
         self.stage_chk_parent(remote_list)
-        self.stage_ph_parent(folder, settings, remote_list)
+        self.stage_ph_parent(folder, settings, remote_copy_list)
         self.stage_epw_parent(folder, parameters, remote_list, remote_symlink_list)
         settings.pop("USE_HUBBARD_U", None)
 
