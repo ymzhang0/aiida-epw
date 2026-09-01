@@ -233,6 +233,51 @@ def test_supercon_should_run_final():
     assert SuperConWorkChain.should_run_final(wc3) is False
 
 
+@pytest.mark.parametrize(
+    ("allen_dynes_values", "expected_convergence"),
+    (
+        ([10.0, 10.1, 10.2], True),
+        ([10.0, 10.5, 10.6], False),
+    ),
+)
+def test_supercon_convergence_requires_last_three_values(
+    allen_dynes_values, expected_convergence
+):
+    """Test that both relative differences between the last three Tc values converge."""
+    from types import SimpleNamespace
+
+    from aiida.common.extendeddicts import AttributeDict
+    from aiida_epw.workflows.supercon import SuperConWorkChain
+
+    reports = []
+    workchain = SimpleNamespace(
+        inputs=AttributeDict(
+            {
+                "convergence_threshold": orm.Float(0.02),
+                "always_run_final": orm.Bool(False),
+            }
+        ),
+        ctx=SimpleNamespace(
+            epw_interp=[
+                SimpleNamespace(
+                    outputs=SimpleNamespace(
+                        output_parameters={"allen_dynes": allen_dynes}
+                    )
+                )
+                for allen_dynes in allen_dynes_values
+            ],
+            interpolation_list=[orm.Float(0.1)],
+            is_converged=False,
+        ),
+        report=reports.append,
+    )
+
+    should_continue = SuperConWorkChain.should_run_conv(workchain)
+
+    assert should_continue is not expected_convergence
+    assert workchain.ctx.is_converged is expected_convergence
+
+
 def test_epw_base_restart_types(fixture_code, generate_structure):
     """Test that EpwBaseWorkChain exposes restart_type from EpwCalculation."""
     from aiida_epw.workflows.base import EpwBaseWorkChain

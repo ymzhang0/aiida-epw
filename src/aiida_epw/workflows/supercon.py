@@ -90,7 +90,8 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
             required=False,
             help=(
                 "Stopping threshold for the Allen-Dynes critical temperature: the loop "
-                "stops when consecutive values differ by less than this amount."
+                "stops when both relative differences between the last three consecutive "
+                "values are less than this amount."
             ),
         )
         spec.input(
@@ -386,21 +387,27 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
         """Check if the convergence loop should continue or not."""
         if "convergence_threshold" in self.inputs:
             try:
-                self.ctx.epw_interp[-3].outputs.output_parameters[
+                old_allen_dynes = self.ctx.epw_interp[-3].outputs.output_parameters[
                     "allen_dynes"
-                ]  # This is to check that we have at least 3 allen-dynes
+                ]
                 prev_allen_dynes = self.ctx.epw_interp[-2].outputs.output_parameters[
                     "allen_dynes"
                 ]
                 new_allen_dynes = self.ctx.epw_interp[-1].outputs.output_parameters[
                     "allen_dynes"
                 ]
-                self.ctx.is_converged = (
-                    abs(prev_allen_dynes - new_allen_dynes) / new_allen_dynes
-                    < self.inputs.convergence_threshold
+                relative_differences = (
+                    abs(old_allen_dynes - prev_allen_dynes) / prev_allen_dynes,
+                    abs(prev_allen_dynes - new_allen_dynes) / new_allen_dynes,
+                )
+                self.ctx.is_converged = all(
+                    relative_difference < self.inputs.convergence_threshold.value
+                    for relative_difference in relative_differences
                 )
                 self.report(
-                    f"Checking convergence: old {prev_allen_dynes}; new {new_allen_dynes} -> Converged = {self.ctx.is_converged.value}"
+                    f"Checking convergence: old {old_allen_dynes}; previous {prev_allen_dynes}; "
+                    f"new {new_allen_dynes}; relative differences {relative_differences} "
+                    f"-> Converged = {self.ctx.is_converged}"
                 )
             except (AttributeError, IndexError, KeyError):
                 self.report("Not enough data to check convergence.")
