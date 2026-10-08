@@ -497,18 +497,24 @@ class EpwParser(BaseParser):
             )
 
         has_gap_collapse = False
+        has_gap_collapse_after_convergence = False
         has_iteration_failure = False
         for eliashberg_key in ("isotropic_eliashberg", "anisotropic_eliashberg"):
             if eliashberg_key not in parsed_data:
                 continue
+            has_converged_temperature = False
             for temp_data in parsed_data[eliashberg_key].values():
                 iterations = temp_data.get("iterations", {})
                 deltai = iterations.get("deltai", [])
                 last_finite_deltai = get_last_finite_deltai(deltai)
-                if last_finite_deltai is not None and abs(last_finite_deltai) < 1e-10:
+                if last_finite_deltai is not None and abs(last_finite_deltai) < 1e-4:
                     has_gap_collapse = True
+                    if has_converged_temperature:
+                        has_gap_collapse_after_convergence = True
                 if iterations and has_non_finite_iteration(iterations):
                     has_iteration_failure = True
+                if "nsiter" in temp_data:
+                    has_converged_temperature = True
 
         # Check for factorization / temperature out of range failure
         has_factorization_error = re.search(
@@ -516,7 +522,15 @@ class EpwParser(BaseParser):
             stdout,
             re.IGNORECASE,
         )
-        if has_gap_collapse and (has_factorization_error or has_iteration_failure):
+        has_incomplete_collapse = (
+            "ERROR_OUTPUT_STDOUT_INCOMPLETE" in logs.error
+            and has_gap_collapse_after_convergence
+        )
+        if has_gap_collapse and (
+            has_factorization_error
+            or has_iteration_failure
+            or has_incomplete_collapse
+        ):
             logs.error.append("ERROR_TEMPERATURE_OUT_OF_RANGE")
         elif has_factorization_error:
             logs.error.append("ERROR_FACTORIZATION")
