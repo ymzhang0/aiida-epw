@@ -55,18 +55,30 @@ def validate_inputs(  # pylint: disable=unused-argument,inconsistent-return-stat
     """Validate the inputs of the entire input namespace of `EpwBaseWorkChain`."""
     # Usually at the creation of the inputs, the coarse and fine k/q grid is already determined.
     #
+    # When the work chain is exposed in a wrapping work chain that excludes the
+    # fine-grid ports (they are set at run time, e.g. `EpwPrepWorkChain`), the
+    # validator is called on that namespace: skip the checks on absent ports.
+    ports = getattr(ctx, "ports", None)
+
+    def excluded(*names):
+        return ports is not None and not any(name in ports for name in names)
+
     # Cannot specify both `kfpoints` and `kfpoints_factor`
     if all(_ in inputs for _ in ["kfpoints", "kfpoints_factor"]):
         return "Can only specify one of the `kfpoints`, `kfpoints_factor`."
 
-    if not any([_ in inputs for _ in ["kfpoints", "kfpoints_factor"]]):
+    if not excluded("kfpoints", "kfpoints_factor") and not any(
+        [_ in inputs for _ in ["kfpoints", "kfpoints_factor"]]
+    ):
         return "Either `kfpoints` or `kfpoints_factor` must be specified."
 
     # Cannot specify both `kfpoints` and `kfpoints_factor`
     if all(_ in inputs for _ in ["qfpoints", "qfpoints_distance"]):
         return "Can only specify one of the `qfpoints`, `qfpoints_distance`."
 
-    if not any([_ in inputs for _ in ["qfpoints", "qfpoints_distance"]]):
+    if not excluded("qfpoints", "qfpoints_distance") and not any(
+        [_ in inputs for _ in ["qfpoints", "qfpoints_distance"]]
+    ):
         return "Either `qfpoints` or `qfpoints_distance` must be specified."
 
     parameters = inputs.get("parameters", {})
