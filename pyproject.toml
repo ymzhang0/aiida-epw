@@ -31,6 +31,9 @@ dependencies = [
 [project.urls]
 Source = "https://github.com/aiidaplugins/aiida-epw"
 
+[project.entry-points.'aiida_mcp.tools']
+epw = 'aiida_epw.mcp:tools'
+
 [project.entry-points.'aiida.calculations']
 'epw.epw' = 'aiida_epw.calculations.epw:EpwCalculation'
 
