@@ -120,6 +120,7 @@ class EpwCalculation(NamelistsCalculation):
     _OUTPUT_CHI0_FF_FILE = "chi0_ff.dat"
     _INPUT_A2F_FILE = "input.a2f"
     _INPUT_A2F_SF_FILE = "input.a2f_sf"
+    _INPUT_A2F_C_FILE = "input.muc_iw"
     _INPUT_CHI0_FXC_FILE = "chi0_fxc.bin"
     _FOLDER_CHI0_FFAC = "ffac"
     _PREFIX_CHI0_FFAC = "ffac"
@@ -285,6 +286,25 @@ class EpwCalculation(NamelistsCalculation):
             help=(
                 "Eliashberg spectral function a2F(w) read by EPW (`fila2f`) to solve the "
                 "isotropic Eliashberg equations without recomputing the el-ph coupling."
+            ),
+        )
+        spec.input(
+            "fildos",
+            valid_type=orm.SinglefileData,
+            required=False,
+            help=(
+                "Electronic DOS file in the format EPW writes (`prefix.dos`), staged as `aiida.dos` in the working "
+                "directory: the DOS used by the isotropic full-bandwidth equations when they are solved from `fila2f`. "
+                "Lets the energy integration cover the whole band instead of the Fermi window of the a2F run."
+            ),
+        )
+        spec.input(
+            "fila2f_c",
+            valid_type=orm.SinglefileData,
+            required=False,
+            help=(
+                "Fermi-surface averaged Coulomb kernel read by EPW (`fila2f_c`, branch epw-wchi): table "
+                "nu[meV] mu_C(i nu) starting at nu = 0; replaces `muc` in the linearised isotropic equation."
             ),
         )
         spec.input(
@@ -1416,9 +1436,13 @@ class EpwCalculation(NamelistsCalculation):
         """Stage the a2F / spin-fluctuation / chi0 input files and set the matching keywords."""
         inputepw = parameters.setdefault("INPUTEPW", {})
 
+        if "fildos" in self.inputs:  # read by EPW as `prefix.dos` in the working directory; no keyword
+            local_copy_list.append((self.inputs.fildos.uuid, self.inputs.fildos.filename, self._OUTPUT_DOS_FILE))
+
         for port, keyword, filename in (
             ("fila2f", "fila2f", self._INPUT_A2F_FILE),
             ("fila2f_sf", "fila2f_sf", self._INPUT_A2F_SF_FILE),
+            ("fila2f_c", "fila2f_c", self._INPUT_A2F_C_FILE),
             ("chi0_fxc", "chi0_fxc", self._INPUT_CHI0_FXC_FILE),
         ):
             if port not in self.inputs:
