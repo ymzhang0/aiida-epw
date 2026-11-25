@@ -238,6 +238,15 @@ class EpwParser(BaseParser):
                 self.parse_aniso_imag(self.retrieved, restriction=restriction),
             )
 
+        try:
+            with self.retrieved.base.repository.open(EpwCalculation._KEL_ISO_FILE, "rb") as handle:
+                self.out("kel_iso", orm.SinglefileData(handle, filename=EpwCalculation._KEL_ISO_FILE))
+        except FileNotFoundError:
+            pass
+        kel_summary = self.parse_kel_stdout(stdout or "")
+        if kel_summary:
+            parsed_data["kel"] = kel_summary
+
         chi0_summary = {}
         for port, filename in (
             ("chi0_head", EpwCalculation._OUTPUT_CHI0_HEAD_FILE),
@@ -287,6 +296,74 @@ class EpwParser(BaseParser):
             )
 
         return self.exit(logs=logs)
+
+    @staticmethod
+    def parse_kel_stdout(stdout):
+        """Parse the SCTK-kernel summaries of EPW branch epw-kel from ``stdout``.
+
+        Electron-phonon stage (``filkel``): the per-q table "SCTK kernels on the Fermi surface, per q point"
+        (iq, star weight, nesting, mu_C(0), mu_C(inf), lambda_sf(0)) and the isotropic averages written to
+        ``aiida.kel_iso``. Eliashberg stage (``kel_sf`` / ``kel_coulomb``): the values read back from it.
+        """
+        number = r"([-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?)"
+        result = {}
+
+        lines = stdout.splitlines()
+        for index, line in enumerate(lines):
+            if "SCTK kernels on the Fermi surface, per q point" in line:
+                rows = []
+                for row in lines[index + 2:]:
+                    parts = row.split()
+                    if len(parts) != 6:
+                        break
+                    try:
+                        values = [float(x.replace("D", "E")) for x in parts]
+                    except ValueError:
+                        break
+                    rows.append(
+                        {
+                            "iq": int(values[0]),
+                            "weight": values[1],
+                            "nesting": values[2],
+                            "mu_c_0": values[3],
+                            "mu_c_inf": values[4],
+                            "lambda_sf_0": values[5],
+                        }
+                    )
+                if rows:
+                    result["per_q"] = rows
+                break
+
+        match = re.search(
+            rf"mu_C\(0\) =\s*{number},\s*mu_C\(inf\) =\s*{number},\s*lambda_sf\(0\) =\s*{number}", stdout
+        )
+        if match:
+            result["written"] = {
+                "mu_c_0": float(match.group(1)),
+                "mu_c_inf": float(match.group(2)),
+                "lambda_sf_0": float(match.group(3)),
+            }
+
+        read = {}
+        match = re.search(rf"Chebyshev coefficients:\s*(\d+),\s*ci_scale \(eV\) =\s*{number}", stdout)
+        if match:
+            read["nci"] = int(match.group(1))
+            read["ci_scale"] = float(match.group(2))
+            stdout_read = stdout[match.end():]
+        else:
+            stdout_read = ""
+        match = re.search(rf"lambda_sf\(0\) =\s*{number},\s*lambda_sf\(inf\) =\s*{number}", stdout_read)
+        if match:
+            read["lambda_sf_0"] = float(match.group(1))
+            read["lambda_sf_inf"] = float(match.group(2))
+        match = re.search(rf"mu_C\(0\)\s+=\s*{number},\s*mu_C\(inf\)\s+=\s*{number}", stdout_read)
+        if match:
+            read["mu_c_0"] = float(match.group(1))
+            read["mu_c_inf"] = float(match.group(2))
+        if read:
+            result["read"] = read
+
+        return result
 
     @staticmethod
     def parse_chi0_qpoint_headers(content):

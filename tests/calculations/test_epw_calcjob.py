@@ -949,7 +949,7 @@ def test_epw_spin_fluctuation_and_chi0_inputs(
         },
         qfpoints=generate_kpoints_list([[0.125, 0.125, 0.125], [0.125, 0.125, 0.375]]),
         fila2f=orm.SinglefileData(io.BytesIO(b"a2f"), filename="v.a2f"),
-        fila2f_sf=orm.SinglefileData(io.BytesIO(b"# imag\n0 0.5\n"), filename="lam.dat"),
+        kel_iso=orm.SinglefileData(io.BytesIO(b"# kel\n"), filename="v.kel_iso"),
         chi0_fxc=orm.SinglefileData(io.BytesIO(b"ixc"), filename="ixc_g.bin"),
         chi0_ffac=ffac,
     )
@@ -958,18 +958,18 @@ def test_epw_spin_fluctuation_and_chi0_inputs(
     with fixture_sandbox.open("aiida.in") as handle:
         content = handle.read()
     assert "fila2f = 'input.a2f'" in content
-    assert "fila2f_sf = 'input.a2f_sf'" in content
+    assert "kel_iso" not in content
     assert "chi0_fxc = 'chi0_fxc.bin'" in content
     assert "chi0_ffac = 'ffac/ffac'" in content
     assert "chi0_iw(1) =" in content and "chi0_iw(2) =" in content
 
     targets = sorted(entry[2] for entry in calc_info.local_copy_list)
     assert targets == [
+        "aiida.kel_iso",
         "chi0_fxc.bin",
         "ffac/ffac_1.bin",
         "ffac/ffac_2.bin",
         "input.a2f",
-        "input.a2f_sf",
     ]
     assert "chi0_*.dat" in calc_info.retrieve_list
 
@@ -981,8 +981,61 @@ def test_epw_spin_fluctuation_keyword_conflict(
     import io
 
     inputs = generate_inputs_epw(
-        parameters={"INPUTEPW": {"fila2f_sf": "something.dat"}},
-        fila2f_sf=orm.SinglefileData(io.BytesIO(b"x"), filename="lam.dat"),
+        parameters={"INPUTEPW": {"fila2f": "something.dat"}},
+        fila2f=orm.SinglefileData(io.BytesIO(b"x"), filename="v.a2f"),
     )
-    with pytest.raises(exceptions.InputValidationError, match="fila2f_sf"):
+    with pytest.raises(exceptions.InputValidationError, match="fila2f"):
         generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+
+
+def test_epw_filkel_staging(fixture_sandbox, generate_calc_job, generate_inputs_epw):
+    """`filkel` is symlinked as `kel`, sets the keyword and retrieves `aiida.kel_iso`; no fine q mesh is written."""
+    inputs = generate_inputs_epw(
+        parameters={"INPUTEPW": {"kel_ci_scale": 0.5, "elph": True}},
+    )
+    computer = inputs["code"].computer
+    inputs["filkel"] = orm.RemoteData(computer=computer, remote_path="/scratch/sctk/kel")
+    inputs["filkel_prefix"] = orm.Str("vsctk")
+    calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+
+    with fixture_sandbox.open("aiida.in") as handle:
+        content = handle.read()
+    assert "filkel = 'kel/vsctk'" in content
+    assert "nqf1" not in content and "filqf" not in content
+    assert (computer.uuid, "/scratch/sctk/kel", "kel") in calc_info.remote_symlink_list
+    assert "aiida.kel_iso" in calc_info.retrieve_list
+
+
+@pytest.mark.parametrize(
+    "parameters, extra, message",
+    [
+        ({"elph": True}, "filkel", "kel_ci_scale"),
+        ({"kel_ci_scale": 0.5, "filqf": "q.txt"}, "filkel", "sets the fine q points"),
+        ({"kel_sf": True}, None, "kel_iso"),
+        ({"fila2f_sf": "x"}, None, "not read by EPW any more"),
+        ({"wstail": True}, None, "full-bandwidth"),
+        ({"filkel": "kel/aiida"}, None, "set automatically"),
+    ],
+)
+def test_epw_kel_validation(generate_inputs_epw, parameters, extra, message):
+    """Invalid combinations of the SCTK-kernel inputs are rejected."""
+    from aiida_epw.calculations.epw import EpwCalculation
+
+    inputs = generate_inputs_epw(parameters={"INPUTEPW": parameters})
+    if extra == "filkel":
+        inputs["filkel"] = orm.RemoteData(computer=inputs["code"].computer, remote_path="/scratch/kel")
+    assert message in EpwCalculation.validate_inputs(inputs, None)
+
+
+def test_epw_kel_iso_with_wstail_is_valid(generate_inputs_epw):
+    """The Eliashberg stage with `kel_iso`, `kel_sf`, `kel_coulomb` and `wstail` validates."""
+    import io
+
+    from aiida_epw.calculations.epw import EpwCalculation
+
+    inputs = generate_inputs_epw(
+        parameters={"INPUTEPW": {"kel_sf": True, "kel_coulomb": True, "wstail": True}},
+        full_bandwidth=orm.Bool(True),
+        kel_iso=orm.SinglefileData(io.BytesIO(b"x"), filename="aiida.kel_iso"),
+    )
+    assert EpwCalculation.validate_inputs(inputs, None) is None

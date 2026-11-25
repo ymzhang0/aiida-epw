@@ -78,6 +78,7 @@ class EpwCalculation(NamelistsCalculation):
         ("INPUTEPW", "nkf1"),
         ("INPUTEPW", "nkf2"),
         ("INPUTEPW", "nkf3"),
+        ("INPUTEPW", "filkel"),
         ("INPUTEPW", "liso"),
         ("INPUTEPW", "laniso"),
         ("INPUTEPW", "fbw"),
@@ -119,9 +120,10 @@ class EpwCalculation(NamelistsCalculation):
     _OUTPUT_CHI0_ORB_FILE = "chi0_orb.dat"
     _OUTPUT_CHI0_FF_FILE = "chi0_ff.dat"
     _INPUT_A2F_FILE = "input.a2f"
-    _INPUT_A2F_SF_FILE = "input.a2f_sf"
-    _INPUT_A2F_C_FILE = "input.muc_iw"
     _INPUT_CHI0_FXC_FILE = "chi0_fxc.bin"
+    # SCTK kernels read by EPW itself (EPW branch ``epw-kel``)
+    _FOLDER_KEL = "kel"
+    _KEL_ISO_FILE = _PREFIX + ".kel_iso"
     _FOLDER_CHI0_FFAC = "ffac"
     _PREFIX_CHI0_FFAC = "ffac"
 
@@ -299,22 +301,31 @@ class EpwCalculation(NamelistsCalculation):
             ),
         )
         spec.input(
-            "fila2f_c",
-            valid_type=orm.SinglefileData,
+            "filkel",
+            valid_type=orm.RemoteData,
             required=False,
             help=(
-                "Fermi-surface averaged Coulomb kernel read by EPW (`fila2f_c`, branch epw-wchi): table "
-                "nu[meV] mu_C(i nu) starting at nu = 0; replaces `muc` in the linearised isotropic equation."
+                "Folder with the raw SCTK kernel files `<filkel_prefix>.vel<iq>`, one per irreducible q "
+                "(EPW branch epw-kel). Electron-phonon stage: EPW takes these q points as its fine q list, "
+                "averages the kernels over the Fermi surface and writes `aiida.kel_iso` (output `kel_iso`). "
+                "Needs `parameters.INPUTEPW.kel_ci_scale` (the ci_scale of the SCTK run, in eV). The folder "
+                "is symlinked, so it must be on the computer of the code."
             ),
         )
         spec.input(
-            "fila2f_sf",
+            "filkel_prefix",
+            valid_type=orm.Str,
+            required=False,
+            help="Prefix of the SCTK kernel files in `filkel` (default 'aiida', the prefix of aiida-sctk runs).",
+        )
+        spec.input(
+            "kel_iso",
             valid_type=orm.SinglefileData,
             required=False,
             help=(
-                "Spin-fluctuation kernel read by EPW (`fila2f_sf`, branch epw-wchi): either "
-                "P_sf(w) [w in meV] or, with a header containing 'imag', a table "
-                "nu[meV] lambda_sf(i nu)."
+                "Isotropic SCTK kernels (Chebyshev coefficients of mu_C and lambda_sf) written by an "
+                "electron-phonon stage with `filkel` (output `kel_iso`). Staged as `aiida.kel_iso`, read by the "
+                "Eliashberg stage when `parameters.INPUTEPW.kel_sf` or `kel_coulomb` is true."
             ),
         )
         spec.input(
@@ -387,6 +398,12 @@ class EpwCalculation(NamelistsCalculation):
             valid_type=DosData,
             required=False,
             help="The density of the electron-phonon coupling on the k-points.",
+        )
+        spec.output(
+            "kel_iso",
+            valid_type=orm.SinglefileData,
+            required=False,
+            help="Isotropic SCTK kernels written by the electron-phonon stage with `filkel` (`aiida.kel_iso`).",
         )
         spec.output(
             "chi0_head",
@@ -625,6 +642,50 @@ class EpwCalculation(NamelistsCalculation):
                 )
 
         cls.validate_eliashberg_parameters(inputepw, inputs)
+        cls.validate_kel_parameters(inputepw, inputs)
+
+    @staticmethod
+    def validate_kel_parameters(inputepw, inputs):
+        """Validate the SCTK-kernel inputs of the EPW branch epw-kel."""
+        for removed in ("fila2f_sf", "fila2f_c"):
+            if removed in inputepw:
+                raise exceptions.InputValidationError(
+                    f"`{removed}` is not read by EPW any more (branch epw-kel): give the SCTK kernel files "
+                    "through the `filkel` input, or their isotropic average through `kel_iso`."
+                )
+
+        if "filkel" in inputs:
+            if float(inputepw.get("kel_ci_scale", 0.0)) <= 0.0:
+                raise exceptions.InputValidationError(
+                    "`filkel` needs `parameters.INPUTEPW.kel_ci_scale`, the ci_scale of the SCTK run in eV."
+                )
+            for key in ("filqf", "mp_mesh_q", "rand_q"):
+                if inputepw.get(key):
+                    raise exceptions.InputValidationError(
+                        f"`filkel` sets the fine q points itself: do not give `parameters.INPUTEPW.{key}`."
+                    )
+        elif "filkel_prefix" in inputs:
+            raise exceptions.InputValidationError("`filkel_prefix` is only used together with `filkel`.")
+
+        if (inputepw.get("kel_sf") or inputepw.get("kel_coulomb")) and not (
+            "kel_iso" in inputs or "filkel" in inputs
+        ):
+            raise exceptions.InputValidationError(
+                "`kel_sf` / `kel_coulomb` read `aiida.kel_iso`: give the `kel_iso` input, or `filkel` to "
+                "compute it in the same run."
+            )
+        if "kel_iso" in inputs and "filkel" in inputs:
+            raise exceptions.InputValidationError(
+                "`kel_iso` and `filkel` cannot both be given: `filkel` writes `aiida.kel_iso` itself."
+            )
+
+        if inputepw.get("wstail"):
+            full_bandwidth = inputs.get("full_bandwidth", None)
+            fbw = inputepw.get("fbw", False) or (full_bandwidth is not None and full_bandwidth.value)
+            if not fbw:
+                raise exceptions.InputValidationError(
+                    "`wstail` only applies to the full-bandwidth isotropic equations (fbw)."
+                )
 
     @staticmethod
     def validate_eliashberg_parameters(inputepw, inputs):
@@ -934,7 +995,10 @@ class EpwCalculation(NamelistsCalculation):
             "Cannot get the coarse k-point grid",
         )
         user_filqf = inputepw_parameters.get("filqf")
-        if user_filqf:
+        if "filkel" in self.inputs:
+            # EPW takes the irreducible q points of the SCTK files as the fine q list (kel_qmesh)
+            pass
+        elif user_filqf:
             try:
                 kpoints_list = self.inputs.qfpoints.get_kpoints()
             except AttributeError as exception:
@@ -1002,6 +1066,9 @@ class EpwCalculation(NamelistsCalculation):
         if parameters["INPUTEPW"].get("lchi0", False):
             # which of the three exists depends on chi0_tensor / chi0_ffac: use a glob
             retrieve_list.append("chi0_*.dat")
+
+        if "filkel" in self.inputs:
+            retrieve_list.append(self._KEL_ISO_FILE)
 
         if parameters["INPUTEPW"].get("laniso", False):
             retrieve_list.append(self._OUTPUT_LAMBDA_FS_FILE)
@@ -1439,10 +1506,22 @@ class EpwCalculation(NamelistsCalculation):
         if "fildos" in self.inputs:  # read by EPW as `prefix.dos` in the working directory; no keyword
             local_copy_list.append((self.inputs.fildos.uuid, self.inputs.fildos.filename, self._OUTPUT_DOS_FILE))
 
+        if "kel_iso" in self.inputs:  # read by EPW as `prefix.kel_iso` in the working directory; no keyword
+            node = self.inputs.kel_iso
+            local_copy_list.append((node.uuid, node.filename, self._KEL_ISO_FILE))
+
+        if "filkel" in self.inputs:
+            node = self.inputs.filkel
+            if node.computer.uuid != self.inputs.code.computer.uuid:
+                raise exceptions.InputValidationError(
+                    "`filkel` RemoteData and the code must be on the same computer (the folder is symlinked)."
+                )
+            prefix = self.inputs.filkel_prefix.value if "filkel_prefix" in self.inputs else self._PREFIX
+            remote_symlink_list.append((node.computer.uuid, node.get_remote_path(), self._FOLDER_KEL))
+            inputepw["filkel"] = f"{self._FOLDER_KEL}/{prefix}"
+
         for port, keyword, filename in (
             ("fila2f", "fila2f", self._INPUT_A2F_FILE),
-            ("fila2f_sf", "fila2f_sf", self._INPUT_A2F_SF_FILE),
-            ("fila2f_c", "fila2f_c", self._INPUT_A2F_C_FILE),
             ("chi0_fxc", "chi0_fxc", self._INPUT_CHI0_FXC_FILE),
         ):
             if port not in self.inputs:
