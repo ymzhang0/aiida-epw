@@ -1,0 +1,268 @@
+                                                                                      
+                                       ``:oss/                                        
+                           `.+s+.     .+ys--yh+     `./ss+.                           
+                          -sh//yy+`   +yy   +yy    -+h+-oyy                           
+                          -yh- .oyy/.-sh.   .syo-.:sy-  /yh                           
+                 `.-.`    `yh+   -oyyyo.     `/syys:    oys      `.`                  
+               `/+ssys+-` `sh+      `                   oys`   .:osyo`                
+               -yh- ./syyooyo`                          .sys+/oyo--yh/                
+               `yy+    .-:-.                             `-/+/:`  -sh-                
+                /yh.                                              oys                 
+          ``..---hho---------`   .---------..`      `.-----.`    -hd+---.             
+       `./osmNMMMMMMMMMMMMMMMs. +NNMMMMMMMMNNmh+.   yNMMMMMNm-  oNMMMMMNmo++:`        
+       +sy--/sdMMMhyyyyyyyNMMh- .oyNMMmyyyyyhNMMm+` -yMMMdyyo:` .oyyNMMNhs+syy`       
+       -yy/   /MMM+.`-+/``mMMy-   `mMMh:`````.dMMN:` `MMMy-`-dhhy```mMMy:``+hs        
+        -yy+` /MMMo:-mMM+`-oo/.    mMMh:     `dMMN/`  dMMm:`dMMMMy..MMMo-.+yo`        
+         .sys`/MMMMNNMMMs-         mMMmyooooymMMNo:   oMMM/sMMMMMM++MMN//oh:          
+          `sh+/MMMhyyMMMs- `-`     mMMMMMMMMMNmy+-`   -MMMhMMMsmMMmdMMd/yy+           
+    `-/+++oyy-/MMM+.`/hh/.`mNm:`   mMMd+/////:-.`      NMMMMMd/:NMMMMMy:/yyo/:.`      
+   +os+//:-..-oMMMo:--:::-/MMMo. .-mMMd+---`           hMMMMN+. oMMMMMo. `-+osyso:`   
+   syo     `mNMMMMMNNNNNNNNMMMo.oNNMMMMMNNNN:`         +MMMMs:`  dMMMN/`     ``:syo   
+   /yh`     :syyyyyyyyyyyyyyyy+.`+syyyyyyyyo:`         .oyys:`   .oyys:`        +yh   
+   -yh-        ````````````````    `````````              ``        ``          oys   
+   -+h/------------------------::::::::://////++++++++++++++++++++++///////::::/yd:   
+   shdddddddddddddddddddddddddddddhhhhhhhhyyyyyssssssssssssssssyyyyyyyhhhhhhhddddh`   
+                                                                                      
+ Lee, H., Poncé, S., Bushick, K., Hajinazar, S., Lafuente-Bartolome, J.,Leveillee, J.,
+    Lian, C., Lihm, J., Macheda, F., Mori, H., Paudyal, H., Sio, W., Tiwari, S.,      
+ Zacharias, M., Zhang, X., Bonini, N., Kioupakis, E., Margine, E.R., and Giustino F., 
+                                                     npj Comput Mater 9, 156 (2023)   
+                                                                                      
+
+     Program EPW v.6.1 starts on 25Nov2026 at 11:26:34 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI & OpenMP), running on      16 processor cores
+     Number of MPI processes:                16
+     Threads/MPI process:                     1
+
+     MPI processes distributed on     1 nodes
+     K-points division:     npool     =      16
+     802949 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from aiida.in
+      Title line not specified: using 'default'.
+
+     No temperature supplied. Setting temps(:) to 300 K.
+                      
+     ------------------------------------------------------------------------ 
+                   RESTART - RESTART - RESTART - RESTART                         
+     Restart is done without reading PWSCF save file.                  
+     Be aware that some consistency checks are therefore not done.                  
+     ------------------------------------------------------------------------ 
+                      
+
+     default                                                                    
+
+     bravais-lattice index     =            0
+     lattice parameter (a_0)   =       0.0000  a.u.
+     unit-cell volume          =       0.0000 (a.u.)^3
+     number of atoms/cell      =            0
+     number of atomic types    =            0
+     kinetic-energy cut-off    =       0.0000  Ry
+     charge density cut-off    =       0.0000  Ry
+     Exchange-correlation= not set
+                           (  -1  -1  -1  -1  -1  -1  -1)
+
+
+     celldm(1)=    0.00000  celldm(2)=    0.00000  celldm(3)=    0.00000
+     celldm(4)=    0.00000  celldm(5)=    0.00000  celldm(6)=    0.00000
+
+     crystal axes: (cart. coord. in units of a_0)
+               a(1) = (  0.0000  0.0000  0.0000 )  
+               a(2) = (  0.0000  0.0000  0.0000 )  
+               a(3) = (  0.0000  0.0000  0.0000 )  
+
+     reciprocal axes: (cart. coord. in units 2 pi/a_0)
+               b(1) = (  0.0000  0.0000  0.0000 )  
+               b(2) = (  0.0000  0.0000  0.0000 )  
+               b(3) = (  0.0000  0.0000  0.0000 )  
+
+
+     Atoms inside the unit cell: 
+
+   Cartesian axes
+
+     site n.  atom      mass           positions (a_0 units)
+
+
+     No symmetry!
+
+     G cutoff =    0.0000  (      0 G-vectors)     FFT grid: (  0,  0,  0)
+     number of k points=    0
+                       cart. coord. in units 2pi/a_0
+     EPW          :      0.00s CPU      0.05s WALL
+
+     EPW          :      0.00s CPU      0.05s WALL
+
+
+     -------------------------------------------------------------------
+     Using aiida.ukk from disk
+     -------------------------------------------------------------------
+
+     HDF5 is NOT used in the current build. Exciton-phonon coupling calculations are disabled.
+     Symmetries of Bravais lattice:  48
+     Symmetries of crystal:          48
+
+     Do not need to read .epb files; read .fmt files
+
+
+     Band disentanglement is used: nbndsub =   16
+     Construct the Wigner-Seitz cell using Wannier centers and atomic positions 
+     Number of WS vectors for electrons     2491
+     Number of WS vectors for phonons      259
+     Number of WS vectors for electron-phonon      283
+     Maximum number of cores for efficient parallelization      283
+
+     Reading Hamiltonian, Dynamical matrix and EP vertex in Wann rep from file
+
+
+     EP vertexes are distributed across pools
+
+
+     Finished reading Wann rep data from file
+
+     ===================================================================
+     Memory usage:  VmHWM =       695Mb
+                   VmPeak =      1398Mb
+     ===================================================================
+     
+
+     Fine q points from the SCTK kernel files kel/aiida.vel*
+     q grid    8   8   8,  shift  0.5 0.5 0.5,  irreducible points    26,  nci   20
+         1   0.0625000   0.0625000   0.0625000   star     8
+         2   0.0625000   0.0625000   0.1875000   star    24
+         3   0.0625000   0.0625000   0.3125000   star    24
+         4   0.0625000   0.0625000   0.4375000   star    12
+         5   0.0625000   0.0625000  -0.0625000   star     6
+         6   0.0625000   0.1875000   0.1875000   star    24
+         7   0.0625000   0.1875000   0.3125000   star    48
+         8   0.0625000   0.1875000  -0.1875000   star    24
+         9   0.0625000   0.3125000   0.3125000   star     8
+        10   0.0625000   0.3125000  -0.3125000   star    24
+        11   0.0625000   0.3125000  -0.1875000   star    24
+        12   0.0625000   0.4375000  -0.4375000   star    24
+        13   0.0625000   0.4375000  -0.3125000   star    48
+        14   0.0625000  -0.4375000  -0.4375000   star    24
+        15   0.0625000  -0.4375000  -0.3125000   star    24
+        16   0.1875000   0.1875000   0.1875000   star     8
+        17   0.1875000   0.1875000   0.3125000   star    12
+        18   0.1875000   0.1875000  -0.1875000   star     6
+        19   0.1875000   0.3125000  -0.3125000   star    24
+        20   0.1875000   0.4375000  -0.4375000   star    24
+        21   0.1875000   0.4375000  -0.3125000   star    24
+        22   0.1875000  -0.4375000  -0.4375000   star    24
+        23   0.3125000   0.3125000  -0.3125000   star     6
+        24   0.3125000   0.4375000  -0.4375000   star    24
+        25   0.3125000  -0.4375000  -0.4375000   star     8
+        26   0.4375000   0.4375000  -0.4375000   star     6
+     Size of q point mesh for interpolation:         26
+     Using uniform MP k-mesh:    48   48   48
+     Size of k point mesh for interpolation:       2769
+     Max number of k points per pool:              174
+
+     Fermi energy coarse grid =  16.684678 eV
+
+     Skipping    4 occupied bands:
+
+     The Fermi level will be determined with   5.00000 electrons
+
+     Fermi energy is calculated from the fine k-mesh: Ef =  16.67079953607992 eV
+
+     ===================================================================
+
+              ibndmin =     2  ebndmin =    16.271 eV
+              ibndmax =     3  ebndmax =    17.070 eV
+
+
+     Number of ep-matrix elements per pool :         2088 ~=   16.31 Kb (@ 8 bytes/ DP)
+      
+     A selecq.fmt file was found but re-created because selecqread == .FALSE.  
+     We only need to compute       26 q-points
+      
+
+     SCTK kernels on the Fermi surface, per q point (N(Ef) <K>_FS)
+        iq   weight     nesting       mu_C(0)   mu_C(inf)  lambda_sf(0)
+         1  0.01562  2.4965E+02     0.98278    22.34157     0.96943
+         2  0.04688  1.9774E+02     0.60481     2.07347     0.31577
+         3  0.04688  2.7340E+02     0.69820     1.60553     0.42882
+         4  0.02344  1.5377E+02     0.75394     2.07191     0.50276
+         5  0.01172  1.7381E+02     1.16559    88.94225     1.29229
+         6  0.04688  1.0361E+02     0.75672     1.96413     0.44752
+         7  0.09375  1.1609E+02     0.74148     1.98274     0.60238
+         8  0.04688  2.5477E+02     1.04465    14.21891     0.91798
+         9  0.01562  2.1171E+02     0.69640     1.77014     0.72801
+        10  0.04688  7.5982E+01     0.82702     4.49137     0.75415
+        11  0.04688  1.1817E+02     0.79708     3.82148     0.56502
+        12  0.04688  1.9987E+02     0.84569     2.85633     0.77228
+        13  0.09375  1.4967E+02     0.83315     2.69009     0.74603
+        14  0.04688  3.5664E+02     0.85671     2.80244     0.87175
+        15  0.04688  1.6319E+02     0.80095     2.10916     0.73339
+        16  0.01562  5.4544E+01     0.62649     1.40461     0.43882
+        17  0.02344  1.3788E+02     0.72015     1.55960     0.46938
+        18  0.01172  2.7869E+01     1.00608     7.42163     0.83478
+        19  0.04688  3.3304E+01     0.76817     2.15462     0.38542
+        20  0.04688  6.0439E+01     0.81961     2.19688     0.62105
+        21  0.04688  1.4000E+02     0.91804     2.98331     0.83712
+        22  0.04688  1.7204E+02     0.74748     1.79727     0.65452
+        23  0.01172  9.8502E+01     0.85219     2.11629     0.49086
+        24  0.04688  4.1542E+01     0.83870     1.70711     0.39517
+        25  0.01562  1.8962E+02     0.78034     1.72999     0.47364
+        26  0.01172  1.1913E+02     0.79915     1.34297     0.29928
+
+     Isotropic SCTK kernels written to aiida.kel_iso
+     mu_C(0) =    0.77778,  mu_C(inf) =    4.78564,  lambda_sf(0) =    0.64206
+     ===================================================================
+     Memory usage:  VmHWM =       771Mb
+                   VmPeak =      1467Mb
+     ===================================================================
+
+
+     Unfolding on the coarse grid
+     elphon_wrap  :      0.00s CPU      0.03s WALL (       1 calls)
+
+     INITIALIZATION: 
+
+
+
+
+     Electron-Phonon interpolation
+     ep-interp    :     45.29s CPU     66.36s WALL (      26 calls)
+
+     wigner_seitz :      3.65s CPU      3.74s WALL (       1 calls)
+     DynW2B       :      0.00s CPU      0.00s WALL (      26 calls)
+     HamW2B       :      3.56s CPU      3.61s WALL (     737 calls)
+     ephW2Bp      :      4.64s CPU      5.07s WALL (      26 calls)
+     ephW2B       :     11.42s CPU     11.56s WALL (    1781 calls)
+
+
+
+     Total program execution
+     EPW          :   1m 3.80s CPU   3m54.08s WALL
+
+     % Copyright (C) 2016-2023 EPW-Collaboration                                    
+                                                                                    
+     ===============================================================================
+     Please consider citing the following papers.                                   
+                                                                                                 
+     % Paper describing the method on which EPW relies                                           
+       F. Giustino and M. L. Cohen and S. G. Louie, Phys. Rev. B 76, 165108 (2007)               
+                                                                                                 
+     % Papers describing the EPW software                                                        
+       H. Lee et al., npj Comput. Mater. 9, 156 (2023)                                           
+       S. Ponc\'e, E.R. Margine, C. Verdi and F. Giustino, Comput. Phys. Commun. 209, 116 (2016) 
+       J. Noffsinger et al., Comput. Phys. Commun. 181, 2140 (2010)                              
+                                                                                                 
+                                                                                    
+     For your convenience, this information is also reported in the                 
+     functionality-dependent EPW.bib file.                                          
+     ===============================================================================
+                                                                                    
