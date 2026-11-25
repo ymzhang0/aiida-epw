@@ -124,6 +124,7 @@ class EpwCalculation(NamelistsCalculation):
     # SCTK kernels read by EPW itself (EPW branch ``epw-kel``)
     _FOLDER_KEL = "kel"
     _KEL_ISO_FILE = _PREFIX + ".kel_iso"
+    _KEL_ERES_FILE = _PREFIX + ".kel_eres"
     _FOLDER_CHI0_FFAC = "ffac"
     _PREFIX_CHI0_FFAC = "ffac"
 
@@ -406,6 +407,15 @@ class EpwCalculation(NamelistsCalculation):
             help="Isotropic SCTK kernels written by the electron-phonon stage with `filkel` (`aiida.kel_iso`).",
         )
         spec.output(
+            "kel_eres",
+            valid_type=orm.SinglefileData,
+            required=False,
+            help=(
+                "Energy-resolved SCTK kernels of a `kel_only` run with `kel_de > 0` (`aiida.kel_eres`, unformatted "
+                "stream: raw energy-bin sums D(i), P(i,j), S(c,h,i,j))."
+            ),
+        )
+        spec.output(
             "chi0_head",
             valid_type=orm.SinglefileData,
             required=False,
@@ -664,8 +674,15 @@ class EpwCalculation(NamelistsCalculation):
                     raise exceptions.InputValidationError(
                         f"`filkel` sets the fine q points itself: do not give `parameters.INPUTEPW.{key}`."
                     )
+            if inputepw.get("kel_only") and (inputepw.get("eliashberg") or "kel_iso" in inputs):
+                raise exceptions.InputValidationError(
+                    "`kel_only` stops after the SCTK kernels: run the Eliashberg equations in a separate calculation."
+                )
         elif "filkel_prefix" in inputs:
             raise exceptions.InputValidationError("`filkel_prefix` is only used together with `filkel`.")
+
+        if inputepw.get("kel_only") and "filkel" not in inputs:
+            raise exceptions.InputValidationError("`kel_only` needs the `filkel` input.")
 
         if (inputepw.get("kel_sf") or inputepw.get("kel_coulomb")) and not (
             "kel_iso" in inputs or "filkel" in inputs
@@ -1069,6 +1086,8 @@ class EpwCalculation(NamelistsCalculation):
 
         if "filkel" in self.inputs:
             retrieve_list.append(self._KEL_ISO_FILE)
+            if parameters["INPUTEPW"].get("kel_only") and float(parameters["INPUTEPW"].get("kel_de", 0.0)) > 0.0:
+                retrieve_list.append(self._KEL_ERES_FILE)
 
         if parameters["INPUTEPW"].get("laniso", False):
             retrieve_list.append(self._OUTPUT_LAMBDA_FS_FILE)
