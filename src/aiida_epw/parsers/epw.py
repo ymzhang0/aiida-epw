@@ -243,6 +243,11 @@ class EpwParser(BaseParser):
                 self.out("kel_iso", orm.SinglefileData(handle, filename=EpwCalculation._KEL_ISO_FILE))
         except FileNotFoundError:
             pass
+        try:
+            with self.retrieved.base.repository.open(EpwCalculation._KEL_ERES_FILE, "rb") as handle:
+                self.out("kel_eres", orm.SinglefileData(handle, filename=EpwCalculation._KEL_ERES_FILE))
+        except FileNotFoundError:
+            pass
         kel_summary = self.parse_kel_stdout(stdout or "")
         if kel_summary:
             parsed_data["kel"] = kel_summary

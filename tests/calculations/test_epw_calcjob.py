@@ -1076,3 +1076,31 @@ def test_epw_kel_iso_with_wstail_is_valid(generate_inputs_epw):
         kel_iso=orm.SinglefileData(io.BytesIO(b"x"), filename="aiida.kel_iso"),
     )
     assert EpwCalculation.validate_inputs(inputs, None) is None
+
+
+def test_epw_kel_only_retrieves_kel_eres(fixture_sandbox, generate_calc_job, generate_inputs_epw):
+    """A `kel_only` run with `kel_de > 0` retrieves the energy-resolved kernel file."""
+    inputs = generate_inputs_epw(
+        parameters={"INPUTEPW": {"kel_ci_scale": 0.5, "elph": True, "kel_only": True, "kel_de": 0.05}},
+    )
+    inputs["filkel"] = orm.RemoteData(computer=inputs["code"].computer, remote_path="/scratch/sctk/kel")
+    calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+    assert "aiida.kel_iso" in calc_info.retrieve_list
+    assert "aiida.kel_eres" in calc_info.retrieve_list
+
+
+@pytest.mark.parametrize(
+    "parameters, with_filkel, message",
+    [
+        ({"kel_only": True}, False, "needs the `filkel` input"),
+        ({"kel_only": True, "kel_ci_scale": 0.5, "eliashberg": True}, True, "stops after the SCTK kernels"),
+    ],
+)
+def test_epw_kel_only_validation(generate_inputs_epw, parameters, with_filkel, message):
+    """`kel_only` needs `filkel` and cannot be combined with the Eliashberg stage."""
+    from aiida_epw.calculations.epw import EpwCalculation
+
+    inputs = generate_inputs_epw(parameters={"INPUTEPW": parameters})
+    if with_filkel:
+        inputs["filkel"] = orm.RemoteData(computer=inputs["code"].computer, remote_path="/scratch/kel")
+    assert message in EpwCalculation.validate_inputs(inputs, None)
