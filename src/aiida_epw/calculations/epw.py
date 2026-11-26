@@ -861,6 +861,18 @@ class EpwCalculation(NamelistsCalculation):
                     )
             if "kel_iso" in inputs or "filkel" in inputs:
                 raise exceptions.InputValidationError("`eres` does not use `kel_iso` or `filkel`.")
+            if "fila2f" not in inputs:
+                raise exceptions.InputValidationError(
+                    "`eres` restarts from the isotropic a2F of the electron-phonon run: give the `fila2f` input."
+                )
+            # restart from the a2F alone: no pw.x save folder, crystal.fmt, epmatwp or ephmat is read
+            for key, value in (("epwread", True), ("elph", False), ("ep_coupling", False), ("liso", True),
+                               ("fbw", True), ("limag", True)):
+                if bool(inputepw.get(key, not value)) != value:
+                    raise exceptions.InputValidationError(
+                        f"`eres` needs `parameters.INPUTEPW.{key} = {'.true.' if value else '.false.'}` "
+                        "(isotropic full-bandwidth equations restarted from the a2F file)."
+                    )
         elif "sctk_nscf" in inputs or inputs.get("sctk_kel") or "kel_eres" in inputs:
             raise exceptions.InputValidationError(
                 "`sctk_nscf`, `sctk_kel` and `kel_eres` are only used with `parameters.INPUTEPW.eres = .true.`."
@@ -1286,6 +1298,7 @@ class EpwCalculation(NamelistsCalculation):
 
         if parameters["INPUTEPW"].get("eres"):
             retrieve_list.append(self._KEL_ERES_FILE)
+            retrieve_list.append(self._OUTPUT_DOS_FILE)  # written by EPW from the SCTK grid when not given
             retrieve_list.append(self._PREFIX + ".imag_eres_*")
 
         if parameters["INPUTEPW"].get("laniso", False):
