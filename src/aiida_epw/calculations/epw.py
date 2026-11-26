@@ -1749,11 +1749,14 @@ class EpwCalculation(NamelistsCalculation):
             inputepw["filkel"] = f"{self._FOLDER_KEL}/{prefix}"
 
         if "sctk_nscf" in self.inputs:
-            computer_uuid = self.inputs.code.computer.uuid
+            # the folders are symlinked: they must be on the machine of the code (same host; the AiiDA computer
+            # may differ, e.g. an imported computer entry for the same cluster)
+            computer = self.inputs.code.computer
+            computer_uuid = computer.uuid
             nodes = [self.inputs.sctk_nscf] + [self.inputs.sctk_kel[key] for key in sorted(self.inputs.sctk_kel)]
-            if any(node.computer.uuid != computer_uuid for node in nodes):
+            if any(node.computer.hostname != computer.hostname for node in nodes):
                 raise exceptions.InputValidationError(
-                    "`sctk_nscf` / `sctk_kel` and the code must be on the same computer (the files are symlinked)."
+                    "`sctk_nscf` / `sctk_kel` must be on the host of the code (the files are symlinked)."
                 )
             nscf = self.inputs.sctk_nscf.get_remote_path()
             # the first symlink creates the folder sctk/; the glob symlinks then land inside it
