@@ -251,6 +251,9 @@ class EpwParser(BaseParser):
         kel_summary = self.parse_kel_stdout(stdout or "")
         if kel_summary:
             parsed_data["kel"] = kel_summary
+        eres_summary = self.parse_eres_stdout(stdout or "")
+        if eres_summary:
+            parsed_data["eres"] = eres_summary
 
         chi0_summary = {}
         for port, filename in (
@@ -301,6 +304,41 @@ class EpwParser(BaseParser):
             )
 
         return self.exit(logs=logs)
+
+    @staticmethod
+    def parse_eres_stdout(stdout):
+        """Parse the energy-resolved Eliashberg summary (``eres``, module eres_sctk) from ``stdout``.
+
+        Kernel values at E_F (``mu_c_0``, ``lambda_sf_0``) and, per temperature, the gap, Z, chi and mu - E_F at
+        the first Matsubara frequency and the energy node of E_F.
+        """
+        number = r"([-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?)"
+        result = {}
+        match = re.search(rf"eres: nodes\s+(\d+), at E_F: mu_C\(0\) =\s*{number},\s*lambda_sf\(0\) =\s*{number}", stdout)
+        if match:
+            result["nodes"] = int(match.group(1))
+            result["mu_c_0"] = float(match.group(2))
+            result["lambda_sf_0"] = float(match.group(3))
+        rows = []
+        for match in re.finditer(
+            rf"eres: T =\s*{number} K\s+Delta\(w_0, E_F\) =\s*{number} meV\s+Z =\s*{number}\s+chi =\s*{number}"
+            rf" meV\s+mu - E_F =\s*{number} meV\s+iterations\s+(\d+)\s+converged\s+([TF])",
+            stdout,
+        ):
+            rows.append(
+                {
+                    "temperature": float(match.group(1)),
+                    "delta_meV": float(match.group(2)),
+                    "z": float(match.group(3)),
+                    "chi_meV": float(match.group(4)),
+                    "mu_minus_ef_meV": float(match.group(5)),
+                    "iterations": int(match.group(6)),
+                    "converged": match.group(7) == "T",
+                }
+            )
+        if rows:
+            result["temperatures"] = rows
+        return result
 
     @staticmethod
     def parse_kel_stdout(stdout):
