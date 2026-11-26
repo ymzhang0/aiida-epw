@@ -79,6 +79,7 @@ class EpwCalculation(NamelistsCalculation):
         ("INPUTEPW", "nkf2"),
         ("INPUTEPW", "nkf3"),
         ("INPUTEPW", "filkel"),
+        ("INPUTEPW", "filsctk"),
         ("INPUTEPW", "liso"),
         ("INPUTEPW", "laniso"),
         ("INPUTEPW", "fbw"),
@@ -125,6 +126,8 @@ class EpwCalculation(NamelistsCalculation):
     _FOLDER_KEL = "kel"
     _KEL_ISO_FILE = _PREFIX + ".kel_iso"
     _KEL_ERES_FILE = _PREFIX + ".kel_eres"
+    # SCTK results folder read by the energy-resolved Eliashberg equations (eres)
+    _FOLDER_SCTK = "sctk"
     _FOLDER_CHI0_FFAC = "ffac"
     _PREFIX_CHI0_FFAC = "ffac"
 
@@ -320,6 +323,36 @@ class EpwCalculation(NamelistsCalculation):
             help="Prefix of the SCTK kernel files in `filkel` (default 'aiida', the prefix of aiida-sctk runs).",
         )
         spec.input(
+            "sctk_nscf",
+            valid_type=orm.RemoteData,
+            required=False,
+            help=(
+                "Energy-resolved Eliashberg equations (`parameters.INPUTEPW.eres`): remote folder of SCTK's dense "
+                "nscf run (la2f), providing `out/aiida.a2Fsave` (eigenvalues on the dense grid) and "
+                "`out/aiida.save/data-file-schema.xml` (cell). Symlinked into the folder `sctk/` (EPW `filsctk`)."
+            ),
+        )
+        spec.input_namespace(
+            "sctk_kel",
+            valid_type=orm.RemoteData,
+            dynamic=True,
+            required=False,
+            help=(
+                "Energy-resolved Eliashberg equations: remote folders of the SCTK kernel runs (one or several, when "
+                "the q points were split), providing `out/aiida.vel<iq>` and `aiida.pi0_head.dat`. Symlinked into "
+                "`sctk/` (the heads as `pi0_head<i>.dat`, in the order of the sorted namespace keys)."
+            ),
+        )
+        spec.input(
+            "kel_eres",
+            valid_type=orm.SinglefileData,
+            required=False,
+            help=(
+                "Energy-resolved SCTK kernel sums of an earlier `eres` run (output `kel_eres`), staged as "
+                "`aiida.kel_eres`: EPW then skips building them from the SCTK files."
+            ),
+        )
+        spec.input(
             "kel_iso",
             valid_type=orm.SinglefileData,
             required=False,
@@ -411,8 +444,8 @@ class EpwCalculation(NamelistsCalculation):
             valid_type=orm.SinglefileData,
             required=False,
             help=(
-                "Energy-resolved SCTK kernels of a `kel_only` run with `kel_de > 0` (`aiida.kel_eres`, unformatted "
-                "stream: raw energy-bin sums D(i), P(i,j), S(c,h,i,j))."
+                "Energy-resolved SCTK kernels of a `kel_only` run with `kel_de > 0`, or of an `eres` run "
+                "(`aiida.kel_eres`, unformatted stream: raw energy-bin sums D(i), P(i,j), S(c,h,i,j), V(i))."
             ),
         )
         spec.output(
@@ -694,6 +727,27 @@ class EpwCalculation(NamelistsCalculation):
         if "kel_iso" in inputs and "filkel" in inputs:
             raise exceptions.InputValidationError(
                 "`kel_iso` and `filkel` cannot both be given: `filkel` writes `aiida.kel_iso` itself."
+            )
+
+        if inputepw.get("eres"):
+            if "sctk_nscf" not in inputs or not inputs.get("sctk_kel"):
+                raise exceptions.InputValidationError(
+                    "`eres` reads the SCTK results: give `sctk_nscf` and at least one `sctk_kel` folder."
+                )
+            if float(inputepw.get("kel_ci_scale", 0.0)) <= 0.0:
+                raise exceptions.InputValidationError(
+                    "`eres` needs `parameters.INPUTEPW.kel_ci_scale`, the ci_scale of the SCTK run in eV."
+                )
+            for key in ("kel_sf", "kel_coulomb", "wstail"):
+                if inputepw.get(key):
+                    raise exceptions.InputValidationError(
+                        f"`eres` replaces `{key}`: the SCTK kernels enter energy-resolved."
+                    )
+            if "kel_iso" in inputs or "filkel" in inputs:
+                raise exceptions.InputValidationError("`eres` does not use `kel_iso` or `filkel`.")
+        elif "sctk_nscf" in inputs or inputs.get("sctk_kel") or "kel_eres" in inputs:
+            raise exceptions.InputValidationError(
+                "`sctk_nscf`, `sctk_kel` and `kel_eres` are only used with `parameters.INPUTEPW.eres = .true.`."
             )
 
         if inputepw.get("wstail"):
@@ -1088,6 +1142,10 @@ class EpwCalculation(NamelistsCalculation):
             retrieve_list.append(self._KEL_ISO_FILE)
             if parameters["INPUTEPW"].get("kel_only") and float(parameters["INPUTEPW"].get("kel_de", 0.0)) > 0.0:
                 retrieve_list.append(self._KEL_ERES_FILE)
+
+        if parameters["INPUTEPW"].get("eres"):
+            retrieve_list.append(self._KEL_ERES_FILE)
+            retrieve_list.append(self._PREFIX + ".imag_eres_*")
 
         if parameters["INPUTEPW"].get("laniso", False):
             retrieve_list.append(self._OUTPUT_LAMBDA_FS_FILE)
@@ -1538,6 +1596,37 @@ class EpwCalculation(NamelistsCalculation):
             prefix = self.inputs.filkel_prefix.value if "filkel_prefix" in self.inputs else self._PREFIX
             remote_symlink_list.append((node.computer.uuid, node.get_remote_path(), self._FOLDER_KEL))
             inputepw["filkel"] = f"{self._FOLDER_KEL}/{prefix}"
+
+        if "sctk_nscf" in self.inputs:
+            computer_uuid = self.inputs.code.computer.uuid
+            nodes = [self.inputs.sctk_nscf] + [self.inputs.sctk_kel[key] for key in sorted(self.inputs.sctk_kel)]
+            if any(node.computer.uuid != computer_uuid for node in nodes):
+                raise exceptions.InputValidationError(
+                    "`sctk_nscf` / `sctk_kel` and the code must be on the same computer (the files are symlinked)."
+                )
+            nscf = self.inputs.sctk_nscf.get_remote_path()
+            # the first symlink creates the folder sctk/; the glob symlinks then land inside it
+            remote_symlink_list.append(
+                (computer_uuid, f"{nscf}/out/{self._PREFIX}.a2Fsave", f"{self._FOLDER_SCTK}/{self._PREFIX}.a2Fsave")
+            )
+            remote_symlink_list.append(
+                (
+                    computer_uuid,
+                    f"{nscf}/out/{self._PREFIX}.save/data-file-schema.xml",
+                    f"{self._FOLDER_SCTK}/data-file-schema.xml",
+                )
+            )
+            for index, key in enumerate(sorted(self.inputs.sctk_kel), start=1):
+                kel = self.inputs.sctk_kel[key].get_remote_path()
+                remote_symlink_list.append((computer_uuid, f"{kel}/out/{self._PREFIX}.vel*", self._FOLDER_SCTK))
+                remote_symlink_list.append(
+                    (computer_uuid, f"{kel}/{self._PREFIX}.pi0_head.dat", f"{self._FOLDER_SCTK}/pi0_head{index}.dat")
+                )
+            inputepw["filsctk"] = self._FOLDER_SCTK
+
+        if "kel_eres" in self.inputs:  # read by EPW as `prefix.kel_eres` in the working directory; no keyword
+            node = self.inputs.kel_eres
+            local_copy_list.append((node.uuid, node.filename, self._KEL_ERES_FILE))
 
         for port, keyword, filename in (
             ("fila2f", "fila2f", self._INPUT_A2F_FILE),
