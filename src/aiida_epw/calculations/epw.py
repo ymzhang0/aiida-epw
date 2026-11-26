@@ -866,12 +866,17 @@ class EpwCalculation(NamelistsCalculation):
                     "`eres` restarts from the isotropic a2F of the electron-phonon run: give the `fila2f` input."
                 )
             # restart from the a2F alone: no pw.x save folder, crystal.fmt, epmatwp or ephmat is read
-            for key, value in (("epwread", True), ("elph", False), ("ep_coupling", False), ("liso", True),
-                               ("fbw", True), ("limag", True)):
+            for key, value in (("epwread", True), ("elph", False), ("ep_coupling", False)):
                 if bool(inputepw.get(key, not value)) != value:
                     raise exceptions.InputValidationError(
                         f"`eres` needs `parameters.INPUTEPW.{key} = {'.true.' if value else '.false.'}` "
                         "(isotropic full-bandwidth equations restarted from the a2F file)."
+                    )
+            for port, value in (("momentum_dependence", False), ("full_bandwidth", True), ("real_axis", False)):
+                if port not in inputs or bool(inputs[port].value) != value:
+                    raise exceptions.InputValidationError(
+                        f"`eres` needs the input `{port} = {value}` (isotropic full-bandwidth equations on the "
+                        "imaginary axis)."
                     )
         elif "sctk_nscf" in inputs or inputs.get("sctk_kel") or "kel_eres" in inputs:
             raise exceptions.InputValidationError(
