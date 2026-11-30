@@ -669,18 +669,19 @@ class EpwCalculation(NamelistsCalculation):
         """Validate the SCTK-kernel inputs of the EPW branch epw-sctk (`filsctk`)."""
         removed = ("fila2f_sf", "fila2f_c", "filkel", "kel_sf", "kel_coulomb", "kel_only", "kel_ci_scale", "eres",
                    "eres_singular", "eres_de", "eres_emin", "eres_emax", "eres_nodes_emin", "eres_fswin", "eres_beta",
-                   "eres_ndim", "eres_chi_sf", "eres_tail", "eres_scale_c", "eres_scale_sf")
+                   "eres_ndim", "eres_chi_sf", "eres_tail", "eres_scale_c", "eres_scale_sf", "eres_coul_z")
         for key in removed:
             if key in inputepw:
                 raise exceptions.InputValidationError(
                     f"`{key}` is not an input of EPW any more (branch epw-sctk): energy resolution follows `fbw`, "
                     "ci_scale is read from the SCTK files, and the options are q0_coulomb, de_sctk, emin_sctk, "
-                    "emax_sctk, chi_sf, wstail, scale_coulomb, scale_sf, broyden_beta, broyden_ndim."
+                    "emax_sctk, chi_sf, zchi_coulomb, wstail, scale_coulomb, scale_sf, broyden_beta, broyden_ndim."
                 )
         sctk = "sctk_nscf" in inputs or bool(inputs.get("sctk_kel"))
         if not sctk:
-            if inputepw.get("wstail"):
-                raise exceptions.InputValidationError("`wstail` needs the SCTK folders `sctk_nscf` and `sctk_kel`.")
+            for key in ("wstail", "zchi_coulomb"):
+                if inputepw.get(key):
+                    raise exceptions.InputValidationError(f"`{key}` needs the SCTK folders `sctk_nscf` and `sctk_kel`.")
             if "sctk_kernel" in inputs:
                 raise exceptions.InputValidationError("`sctk_kernel` is only used with `sctk_nscf` and `sctk_kel`.")
             return
@@ -702,9 +703,11 @@ class EpwCalculation(NamelistsCalculation):
                 raise exceptions.InputValidationError(
                     f"The SCTK kernels need the input `{port} = {value}` (isotropic equations on the imaginary axis)."
                 )
-        if inputepw.get("wstail"):
-            if "full_bandwidth" not in inputs or not inputs["full_bandwidth"].value:
-                raise exceptions.InputValidationError("`wstail` needs `full_bandwidth = True`.")
+        for key in ("wstail", "zchi_coulomb"):
+            if inputepw.get(key) and ("full_bandwidth" not in inputs or not inputs["full_bandwidth"].value):
+                raise exceptions.InputValidationError(f"`{key}` needs `full_bandwidth = True`.")
+        if inputepw.get("zchi_coulomb", 0) not in (0, 1, 2):
+            raise exceptions.InputValidationError("`zchi_coulomb` must be 0, 1 or 2.")
 
     @staticmethod
     def validate_eliashberg_parameters(inputepw, inputs):
