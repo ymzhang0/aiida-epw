@@ -78,7 +78,6 @@ class EpwCalculation(NamelistsCalculation):
         ("INPUTEPW", "nkf1"),
         ("INPUTEPW", "nkf2"),
         ("INPUTEPW", "nkf3"),
-        ("INPUTEPW", "filkel"),
         ("INPUTEPW", "filsctk"),
         ("INPUTEPW", "liso"),
         ("INPUTEPW", "laniso"),
@@ -123,9 +122,9 @@ class EpwCalculation(NamelistsCalculation):
     _INPUT_A2F_FILE = "input.a2f"
     _INPUT_CHI0_FXC_FILE = "chi0_fxc.bin"
     # SCTK kernels read by EPW itself (EPW branch ``epw-kel``)
-    _FOLDER_KEL = "kel"
     _KEL_ISO_FILE = _PREFIX + ".kel_iso"
-    _KEL_ERES_FILE = _PREFIX + ".kel_eres"
+    _KEL_ERES_FILE = _PREFIX + ".kel_eres"  # former name of _SCTK_KERNEL_FILE (EPW epw-kel)
+    _SCTK_KERNEL_FILE = _PREFIX + ".sctk_kel"
     # SCTK results folder read by the energy-resolved Eliashberg equations (eres)
     _FOLDER_SCTK = "sctk"
     _FOLDER_CHI0_FFAC = "ffac"
@@ -305,29 +304,11 @@ class EpwCalculation(NamelistsCalculation):
             ),
         )
         spec.input(
-            "filkel",
-            valid_type=orm.RemoteData,
-            required=False,
-            help=(
-                "Folder with the raw SCTK kernel files `<filkel_prefix>.vel<iq>`, one per irreducible q "
-                "(EPW branch epw-kel). Electron-phonon stage: EPW takes these q points as its fine q list, "
-                "averages the kernels over the Fermi surface and writes `aiida.kel_iso` (output `kel_iso`). "
-                "Needs `parameters.INPUTEPW.kel_ci_scale` (the ci_scale of the SCTK run, in eV). The folder "
-                "is symlinked, so it must be on the computer of the code."
-            ),
-        )
-        spec.input(
-            "filkel_prefix",
-            valid_type=orm.Str,
-            required=False,
-            help="Prefix of the SCTK kernel files in `filkel` (default 'aiida', the prefix of aiida-sctk runs).",
-        )
-        spec.input(
             "sctk_nscf",
             valid_type=orm.RemoteData,
             required=False,
             help=(
-                "Energy-resolved Eliashberg equations (`parameters.INPUTEPW.eres`): remote folder of SCTK's dense "
+                "SCTK kernels in the isotropic equations (EPW branch epw-sctk, `filsctk`): remote folder of SCTK's dense "
                 "nscf run (la2f), providing `out/aiida.a2Fsave` (eigenvalues on the dense grid) and "
                 "`out/aiida.save/data-file-schema.xml` (cell). Symlinked into the folder `sctk/` (EPW `filsctk`)."
             ),
@@ -338,28 +319,18 @@ class EpwCalculation(NamelistsCalculation):
             dynamic=True,
             required=False,
             help=(
-                "Energy-resolved Eliashberg equations: remote folders of the SCTK kernel runs (one or several, when "
+                "SCTK kernels in the isotropic equations: remote folders of the SCTK kernel runs (one or several, when "
                 "the q points were split), providing `out/aiida.vel<iq>` and `aiida.pi0_head.dat`. Symlinked into "
                 "`sctk/` (the heads as `pi0_head<i>.dat`, in the order of the sorted namespace keys)."
             ),
         )
         spec.input(
-            "kel_eres",
+            "sctk_kernel",
             valid_type=orm.SinglefileData,
             required=False,
             help=(
-                "Energy-resolved SCTK kernel sums of an earlier `eres` run (output `kel_eres`), staged as "
-                "`aiida.kel_eres`: EPW then skips building them from the SCTK files."
-            ),
-        )
-        spec.input(
-            "kel_iso",
-            valid_type=orm.SinglefileData,
-            required=False,
-            help=(
-                "Isotropic SCTK kernels (Chebyshev coefficients of mu_C and lambda_sf) written by an "
-                "electron-phonon stage with `filkel` (output `kel_iso`). Staged as `aiida.kel_iso`, read by the "
-                "Eliashberg stage when `parameters.INPUTEPW.kel_sf` or `kel_coulomb` is true."
+                "SCTK full-bandwidth isotropic kernel of an earlier run with the same SCTK folders (output "
+                "`sctk_kernel`), staged as `aiida.sctk_kel`: EPW then skips building it from the SCTK files."
             ),
         )
         spec.input(
@@ -437,15 +408,21 @@ class EpwCalculation(NamelistsCalculation):
             "kel_iso",
             valid_type=orm.SinglefileData,
             required=False,
-            help="Isotropic SCTK kernels written by the electron-phonon stage with `filkel` (`aiida.kel_iso`).",
+            help="Isotropic SCTK kernels (`aiida.kel_iso`) of runs with the former EPW branch epw-kel (`filkel`).",
         )
         spec.output(
             "kel_eres",
             valid_type=orm.SinglefileData,
             required=False,
+            help="SCTK energy-bin sums (`aiida.kel_eres`) of runs with the former EPW branch epw-kel.",
+        )
+        spec.output(
+            "sctk_kernel",
+            valid_type=orm.SinglefileData,
+            required=False,
             help=(
-                "Energy-resolved SCTK kernels of a `kel_only` run with `kel_de > 0`, or of an `eres` run "
-                "(`aiida.kel_eres`, unformatted stream: raw energy-bin sums D(i), P(i,j), S(c,h,i,j), V(i))."
+                "SCTK full-bandwidth isotropic kernel (`aiida.sctk_kel`, unformatted stream: pair sums D(i), P(i,j), "
+                "S(c,h,i,j), V(i) on energy bins, q grid)."
             ),
         )
         spec.output(
@@ -689,91 +666,45 @@ class EpwCalculation(NamelistsCalculation):
 
     @staticmethod
     def validate_kel_parameters(inputepw, inputs):
-        """Validate the SCTK-kernel inputs of the EPW branch epw-kel."""
-        for removed in ("fila2f_sf", "fila2f_c"):
-            if removed in inputepw:
+        """Validate the SCTK-kernel inputs of the EPW branch epw-sctk (`filsctk`)."""
+        removed = ("fila2f_sf", "fila2f_c", "filkel", "kel_sf", "kel_coulomb", "kel_only", "kel_ci_scale", "eres",
+                   "eres_singular", "eres_de", "eres_emin", "eres_emax", "eres_nodes_emin", "eres_fswin", "eres_beta",
+                   "eres_ndim", "eres_chi_sf", "eres_tail", "eres_scale_c", "eres_scale_sf")
+        for key in removed:
+            if key in inputepw:
                 raise exceptions.InputValidationError(
-                    f"`{removed}` is not read by EPW any more (branch epw-kel): give the SCTK kernel files "
-                    "through the `filkel` input, or their isotropic average through `kel_iso`."
+                    f"`{key}` is not an input of EPW any more (branch epw-sctk): energy resolution follows `fbw`, "
+                    "ci_scale is read from the SCTK files, and the options are q0_coulomb, de_sctk, emin_sctk, "
+                    "emax_sctk, chi_sf, wstail, scale_coulomb, scale_sf, broyden_beta, broyden_ndim."
                 )
-
-        if "filkel" in inputs:
-            if float(inputepw.get("kel_ci_scale", 0.0)) <= 0.0:
-                raise exceptions.InputValidationError(
-                    "`filkel` needs `parameters.INPUTEPW.kel_ci_scale`, the ci_scale of the SCTK run in eV."
-                )
-            for key in ("filqf", "mp_mesh_q", "rand_q"):
-                if inputepw.get(key):
-                    raise exceptions.InputValidationError(
-                        f"`filkel` sets the fine q points itself: do not give `parameters.INPUTEPW.{key}`."
-                    )
-            if inputepw.get("kel_only") and (inputepw.get("eliashberg") or "kel_iso" in inputs):
-                raise exceptions.InputValidationError(
-                    "`kel_only` stops after the SCTK kernels: run the Eliashberg equations in a separate calculation."
-                )
-        elif "filkel_prefix" in inputs:
-            raise exceptions.InputValidationError("`filkel_prefix` is only used together with `filkel`.")
-
-        if inputepw.get("kel_only") and "filkel" not in inputs:
-            raise exceptions.InputValidationError("`kel_only` needs the `filkel` input.")
-
-        if (inputepw.get("kel_sf") or inputepw.get("kel_coulomb")) and not (
-            "kel_iso" in inputs or "filkel" in inputs
-        ):
+        sctk = "sctk_nscf" in inputs or bool(inputs.get("sctk_kel"))
+        if not sctk:
+            if inputepw.get("wstail"):
+                raise exceptions.InputValidationError("`wstail` needs the SCTK folders `sctk_nscf` and `sctk_kel`.")
+            if "sctk_kernel" in inputs:
+                raise exceptions.InputValidationError("`sctk_kernel` is only used with `sctk_nscf` and `sctk_kel`.")
+            return
+        if "sctk_nscf" not in inputs or not inputs.get("sctk_kel"):
+            raise exceptions.InputValidationError("Give both `sctk_nscf` and at least one `sctk_kel` folder.")
+        if "fila2f" not in inputs:
             raise exceptions.InputValidationError(
-                "`kel_sf` / `kel_coulomb` read `aiida.kel_iso`: give the `kel_iso` input, or `filkel` to "
-                "compute it in the same run."
+                "The SCTK kernels enter the isotropic equations restarted from an a2F file: give the `fila2f` input."
             )
-        if "kel_iso" in inputs and "filkel" in inputs:
-            raise exceptions.InputValidationError(
-                "`kel_iso` and `filkel` cannot both be given: `filkel` writes `aiida.kel_iso` itself."
-            )
-
-        if inputepw.get("eres"):
-            if "sctk_nscf" not in inputs or not inputs.get("sctk_kel"):
+        # restart from the a2F alone: no pw.x save folder, crystal.fmt, epmatwp or ephmat is read
+        for key, value in (("epwread", True), ("elph", False), ("ep_coupling", False)):
+            if bool(inputepw.get(key, not value)) != value:
                 raise exceptions.InputValidationError(
-                    "`eres` reads the SCTK results: give `sctk_nscf` and at least one `sctk_kel` folder."
+                    f"The SCTK kernels need `parameters.INPUTEPW.{key} = {'.true.' if value else '.false.'}` "
+                    "(isotropic equations restarted from the a2F file)."
                 )
-            if float(inputepw.get("kel_ci_scale", 0.0)) <= 0.0:
+        for port, value in (("momentum_dependence", False), ("real_axis", False)):
+            if port not in inputs or bool(inputs[port].value) != value:
                 raise exceptions.InputValidationError(
-                    "`eres` needs `parameters.INPUTEPW.kel_ci_scale`, the ci_scale of the SCTK run in eV."
+                    f"The SCTK kernels need the input `{port} = {value}` (isotropic equations on the imaginary axis)."
                 )
-            for key in ("kel_sf", "kel_coulomb", "wstail"):
-                if inputepw.get(key):
-                    raise exceptions.InputValidationError(
-                        f"`eres` replaces `{key}`: the SCTK kernels enter energy-resolved."
-                    )
-            if "kel_iso" in inputs or "filkel" in inputs:
-                raise exceptions.InputValidationError("`eres` does not use `kel_iso` or `filkel`.")
-            if "fila2f" not in inputs:
-                raise exceptions.InputValidationError(
-                    "`eres` restarts from the isotropic a2F of the electron-phonon run: give the `fila2f` input."
-                )
-            # restart from the a2F alone: no pw.x save folder, crystal.fmt, epmatwp or ephmat is read
-            for key, value in (("epwread", True), ("elph", False), ("ep_coupling", False)):
-                if bool(inputepw.get(key, not value)) != value:
-                    raise exceptions.InputValidationError(
-                        f"`eres` needs `parameters.INPUTEPW.{key} = {'.true.' if value else '.false.'}` "
-                        "(isotropic full-bandwidth equations restarted from the a2F file)."
-                    )
-            for port, value in (("momentum_dependence", False), ("full_bandwidth", True), ("real_axis", False)):
-                if port not in inputs or bool(inputs[port].value) != value:
-                    raise exceptions.InputValidationError(
-                        f"`eres` needs the input `{port} = {value}` (isotropic full-bandwidth equations on the "
-                        "imaginary axis)."
-                    )
-        elif "sctk_nscf" in inputs or inputs.get("sctk_kel") or "kel_eres" in inputs:
-            raise exceptions.InputValidationError(
-                "`sctk_nscf`, `sctk_kel` and `kel_eres` are only used with `parameters.INPUTEPW.eres = .true.`."
-            )
-
         if inputepw.get("wstail"):
-            full_bandwidth = inputs.get("full_bandwidth", None)
-            fbw = inputepw.get("fbw", False) or (full_bandwidth is not None and full_bandwidth.value)
-            if not fbw:
-                raise exceptions.InputValidationError(
-                    "`wstail` only applies to the full-bandwidth isotropic equations (fbw)."
-                )
+            if "full_bandwidth" not in inputs or not inputs["full_bandwidth"].value:
+                raise exceptions.InputValidationError("`wstail` needs `full_bandwidth = True`.")
 
     @staticmethod
     def validate_eliashberg_parameters(inputepw, inputs):
@@ -1083,10 +1014,7 @@ class EpwCalculation(NamelistsCalculation):
             "Cannot get the coarse k-point grid",
         )
         user_filqf = inputepw_parameters.get("filqf")
-        if "filkel" in self.inputs:
-            # EPW takes the irreducible q points of the SCTK files as the fine q list (kel_qmesh)
-            pass
-        elif user_filqf:
+        if user_filqf:
             try:
                 kpoints_list = self.inputs.qfpoints.get_kpoints()
             except AttributeError as exception:
@@ -1155,15 +1083,11 @@ class EpwCalculation(NamelistsCalculation):
             # which of the three exists depends on chi0_tensor / chi0_ffac: use a glob
             retrieve_list.append("chi0_*.dat")
 
-        if "filkel" in self.inputs:
-            retrieve_list.append(self._KEL_ISO_FILE)
-            if parameters["INPUTEPW"].get("kel_only") and float(parameters["INPUTEPW"].get("kel_de", 0.0)) > 0.0:
-                retrieve_list.append(self._KEL_ERES_FILE)
-
-        if parameters["INPUTEPW"].get("eres"):
-            retrieve_list.append(self._KEL_ERES_FILE)
-            retrieve_list.append(self._OUTPUT_DOS_FILE)  # written by EPW from the SCTK grid when not given
-            retrieve_list.append(self._PREFIX + ".imag_eres_*")
+        if "sctk_nscf" in self.inputs:
+            retrieve_list.append(self._SCTK_KERNEL_FILE)
+            if self.inputs.get("full_bandwidth") is not None and self.inputs.full_bandwidth.value:
+                retrieve_list.append(self._OUTPUT_DOS_FILE)  # written by EPW from the SCTK grid when not given
+                retrieve_list.append(self._PREFIX + ".imag_sctk_*")
 
         if parameters["INPUTEPW"].get("laniso", False):
             retrieve_list.append(self._OUTPUT_LAMBDA_FS_FILE)
@@ -1601,20 +1525,6 @@ class EpwCalculation(NamelistsCalculation):
         if "fildos" in self.inputs:  # read by EPW as `prefix.dos` in the working directory; no keyword
             local_copy_list.append((self.inputs.fildos.uuid, self.inputs.fildos.filename, self._OUTPUT_DOS_FILE))
 
-        if "kel_iso" in self.inputs:  # read by EPW as `prefix.kel_iso` in the working directory; no keyword
-            node = self.inputs.kel_iso
-            local_copy_list.append((node.uuid, node.filename, self._KEL_ISO_FILE))
-
-        if "filkel" in self.inputs:
-            node = self.inputs.filkel
-            if node.computer.uuid != self.inputs.code.computer.uuid:
-                raise exceptions.InputValidationError(
-                    "`filkel` RemoteData and the code must be on the same computer (the folder is symlinked)."
-                )
-            prefix = self.inputs.filkel_prefix.value if "filkel_prefix" in self.inputs else self._PREFIX
-            remote_symlink_list.append((node.computer.uuid, node.get_remote_path(), self._FOLDER_KEL))
-            inputepw["filkel"] = f"{self._FOLDER_KEL}/{prefix}"
-
         if "sctk_nscf" in self.inputs:
             # the folders are symlinked: they must be on the machine of the code (same host; the AiiDA computer
             # may differ, e.g. an imported computer entry for the same cluster)
@@ -1645,9 +1555,9 @@ class EpwCalculation(NamelistsCalculation):
                 )
             inputepw["filsctk"] = self._FOLDER_SCTK
 
-        if "kel_eres" in self.inputs:  # read by EPW as `prefix.kel_eres` in the working directory; no keyword
-            node = self.inputs.kel_eres
-            local_copy_list.append((node.uuid, node.filename, self._KEL_ERES_FILE))
+        if "sctk_kernel" in self.inputs:  # read by EPW as `prefix.sctk_kel` in the working directory; no keyword
+            node = self.inputs.sctk_kernel
+            local_copy_list.append((node.uuid, node.filename, self._SCTK_KERNEL_FILE))
 
         for port, keyword, filename in (
             ("fila2f", "fila2f", self._INPUT_A2F_FILE),
