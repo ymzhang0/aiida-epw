@@ -986,7 +986,6 @@ def test_epw_spin_fluctuation_and_chi0_inputs(
         },
         qfpoints=generate_kpoints_list([[0.125, 0.125, 0.125], [0.125, 0.125, 0.375]]),
         fila2f=orm.SinglefileData(io.BytesIO(b"a2f"), filename="v.a2f"),
-        kel_iso=orm.SinglefileData(io.BytesIO(b"# kel\n"), filename="v.kel_iso"),
         chi0_fxc=orm.SinglefileData(io.BytesIO(b"ixc"), filename="ixc_g.bin"),
         chi0_ffac=ffac,
     )
@@ -1002,7 +1001,6 @@ def test_epw_spin_fluctuation_and_chi0_inputs(
 
     targets = sorted(entry[2] for entry in calc_info.local_copy_list)
     assert targets == [
-        "aiida.kel_iso",
         "chi0_fxc.bin",
         "ffac/ffac_1.bin",
         "ffac/ffac_2.bin",
@@ -1025,82 +1023,70 @@ def test_epw_spin_fluctuation_keyword_conflict(
         generate_calc_job(fixture_sandbox, "epw.epw", inputs)
 
 
-def test_epw_filkel_staging(fixture_sandbox, generate_calc_job, generate_inputs_epw):
-    """`filkel` is symlinked as `kel`, sets the keyword and retrieves `aiida.kel_iso`; no fine q mesh is written."""
-    inputs = generate_inputs_epw(
-        parameters={"INPUTEPW": {"kel_ci_scale": 0.5, "elph": True}},
-    )
-    computer = inputs["code"].computer
-    inputs["filkel"] = orm.RemoteData(computer=computer, remote_path="/scratch/sctk/kel")
-    inputs["filkel_prefix"] = orm.Str("vsctk")
-    calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
-
-    with fixture_sandbox.open("aiida.in") as handle:
-        content = handle.read()
-    assert "filkel = 'kel/vsctk'" in content
-    assert "nqf1" not in content and "filqf" not in content
-    assert (computer.uuid, "/scratch/sctk/kel", "kel") in calc_info.remote_symlink_list
-    assert "aiida.kel_iso" in calc_info.retrieve_list
-
-
-@pytest.mark.parametrize(
-    "parameters, extra, message",
-    [
-        ({"elph": True}, "filkel", "kel_ci_scale"),
-        ({"kel_ci_scale": 0.5, "filqf": "q.txt"}, "filkel", "sets the fine q points"),
-        ({"kel_sf": True}, None, "kel_iso"),
-        ({"fila2f_sf": "x"}, None, "not read by EPW any more"),
-        ({"wstail": True}, None, "full-bandwidth"),
-        ({"filkel": "kel/aiida"}, None, "set automatically"),
-    ],
-)
-def test_epw_kel_validation(generate_inputs_epw, parameters, extra, message):
-    """Invalid combinations of the SCTK-kernel inputs are rejected."""
-    from aiida_epw.calculations.epw import EpwCalculation
-
-    inputs = generate_inputs_epw(parameters={"INPUTEPW": parameters})
-    if extra == "filkel":
-        inputs["filkel"] = orm.RemoteData(computer=inputs["code"].computer, remote_path="/scratch/kel")
-    assert message in EpwCalculation.validate_inputs(inputs, None)
-
-
-def test_epw_kel_iso_with_wstail_is_valid(generate_inputs_epw):
-    """The Eliashberg stage with `kel_iso`, `kel_sf`, `kel_coulomb` and `wstail` validates."""
+def _sctk_inputs(generate_inputs_epw, parameters, **ports):
+    """Inputs of an isotropic imaginary-axis run with the SCTK folders (EPW branch epw-sctk)."""
     import io
 
-    from aiida_epw.calculations.epw import EpwCalculation
-
+    params = {"epwread": True, "elph": False, "ep_coupling": False}
+    params.update(parameters)
     inputs = generate_inputs_epw(
-        parameters={"INPUTEPW": {"kel_sf": True, "kel_coulomb": True, "wstail": True}},
-        full_bandwidth=orm.Bool(True),
-        kel_iso=orm.SinglefileData(io.BytesIO(b"x"), filename="aiida.kel_iso"),
+        parameters={"INPUTEPW": params},
+        fila2f=orm.SinglefileData(io.BytesIO(b"a2f"), filename="v.a2f"),
+        momentum_dependence=orm.Bool(False),
+        real_axis=orm.Bool(False),
+        **ports,
     )
-    assert EpwCalculation.validate_inputs(inputs, None) is None
+    computer = inputs["code"].computer
+    inputs["sctk_nscf"] = orm.RemoteData(computer=computer, remote_path="/scratch/sctk/nscf")
+    inputs["sctk_kel"] = {
+        "q01": orm.RemoteData(computer=computer, remote_path="/scratch/sctk/kel1"),
+        "q02": orm.RemoteData(computer=computer, remote_path="/scratch/sctk/kel2"),
+    }
+    return inputs
 
 
-def test_epw_kel_only_retrieves_kel_eres(fixture_sandbox, generate_calc_job, generate_inputs_epw):
-    """A `kel_only` run with `kel_de > 0` retrieves the energy-resolved kernel file."""
-    inputs = generate_inputs_epw(
-        parameters={"INPUTEPW": {"kel_ci_scale": 0.5, "elph": True, "kel_only": True, "kel_de": 0.05}},
-    )
-    inputs["filkel"] = orm.RemoteData(computer=inputs["code"].computer, remote_path="/scratch/sctk/kel")
+def test_epw_sctk_staging_fbw(fixture_sandbox, generate_calc_job, generate_inputs_epw):
+    """The SCTK folders are symlinked into `sctk/`, `filsctk` is set, and FBW retrieves the eres outputs."""
+    inputs = _sctk_inputs(generate_inputs_epw, {"wstail": True}, full_bandwidth=orm.Bool(True))
     calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
-    assert "aiida.kel_iso" in calc_info.retrieve_list
-    assert "aiida.kel_eres" in calc_info.retrieve_list
+    with fixture_sandbox.open("aiida.in") as handle:
+        content = handle.read()
+    assert "filsctk = 'sctk'" in content
+    uuid = inputs["code"].computer.uuid
+    assert (uuid, "/scratch/sctk/nscf/out/aiida.a2Fsave", "sctk/aiida.a2Fsave") in calc_info.remote_symlink_list
+    assert (uuid, "/scratch/sctk/kel2/aiida.pi0_head.dat", "sctk/pi0_head2.dat") in calc_info.remote_symlink_list
+    for name in ("aiida.sctk_kel", "aiida.dos", "aiida.imag_sctk_*"):
+        assert name in calc_info.retrieve_list
+
+
+def test_epw_sctk_fsr_is_valid(fixture_sandbox, generate_calc_job, generate_inputs_epw):
+    """FSR (no FBW) with the SCTK folders validates and retrieves only the kernel sums."""
+    inputs = _sctk_inputs(generate_inputs_epw, {}, full_bandwidth=orm.Bool(False))
+    calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+    assert "aiida.sctk_kel" in calc_info.retrieve_list
+    assert "aiida.imag_sctk_*" not in calc_info.retrieve_list
 
 
 @pytest.mark.parametrize(
-    "parameters, with_filkel, message",
+    "parameters, full_bandwidth, message",
     [
-        ({"kel_only": True}, False, "needs the `filkel` input"),
-        ({"kel_only": True, "kel_ci_scale": 0.5, "eliashberg": True}, True, "stops after the SCTK kernels"),
+        ({"kel_ci_scale": 0.5}, True, "not an input of EPW any more"),
+        ({"wstail": True}, False, "full_bandwidth = True"),
+        ({"elph": True}, True, "elph = .false."),
+        ({"kel_sf": True}, True, "not an input of EPW any more"),
     ],
 )
-def test_epw_kel_only_validation(generate_inputs_epw, parameters, with_filkel, message):
-    """`kel_only` needs `filkel` and cannot be combined with the Eliashberg stage."""
+def test_epw_sctk_validation(generate_inputs_epw, parameters, full_bandwidth, message):
+    """Invalid combinations of the SCTK inputs are rejected."""
     from aiida_epw.calculations.epw import EpwCalculation
 
-    inputs = generate_inputs_epw(parameters={"INPUTEPW": parameters})
-    if with_filkel:
-        inputs["filkel"] = orm.RemoteData(computer=inputs["code"].computer, remote_path="/scratch/kel")
+    inputs = _sctk_inputs(generate_inputs_epw, parameters, full_bandwidth=orm.Bool(full_bandwidth))
     assert message in EpwCalculation.validate_inputs(inputs, None)
+
+
+def test_epw_eres_needs_sctk(generate_inputs_epw):
+    """`wstail` without the SCTK folders is rejected."""
+    from aiida_epw.calculations.epw import EpwCalculation
+
+    inputs = generate_inputs_epw(parameters={"INPUTEPW": {"wstail": True}})
+    assert "needs the SCTK folders" in EpwCalculation.validate_inputs(inputs, None)

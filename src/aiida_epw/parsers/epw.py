@@ -243,17 +243,19 @@ class EpwParser(BaseParser):
                 self.out("kel_iso", orm.SinglefileData(handle, filename=EpwCalculation._KEL_ISO_FILE))
         except FileNotFoundError:
             pass
-        try:
-            with self.retrieved.base.repository.open(EpwCalculation._KEL_ERES_FILE, "rb") as handle:
-                self.out("kel_eres", orm.SinglefileData(handle, filename=EpwCalculation._KEL_ERES_FILE))
-        except FileNotFoundError:
-            pass
+        for port, filename in (("kel_eres", EpwCalculation._KEL_ERES_FILE),
+                               ("sctk_kernel", EpwCalculation._SCTK_KERNEL_FILE)):
+            try:
+                with self.retrieved.base.repository.open(filename, "rb") as handle:
+                    self.out(port, orm.SinglefileData(handle, filename=filename))
+            except FileNotFoundError:
+                pass
         kel_summary = self.parse_kel_stdout(stdout or "")
         if kel_summary:
             parsed_data["kel"] = kel_summary
-        eres_summary = self.parse_eres_stdout(stdout or "")
-        if eres_summary:
-            parsed_data["eres"] = eres_summary
+        sctk_summary = self.parse_eres_stdout(stdout or "")
+        if sctk_summary:
+            parsed_data["sctk" if "sctk: T =" in (stdout or "") else "eres"] = sctk_summary
 
         chi0_summary = {}
         for port, filename in (
@@ -307,21 +309,23 @@ class EpwParser(BaseParser):
 
     @staticmethod
     def parse_eres_stdout(stdout):
-        """Parse the energy-resolved Eliashberg summary (``eres``, module eres_sctk) from ``stdout``.
+        """Parse the summary of the FBW equations with the SCTK kernels from ``stdout``.
+
+        Lines start with ``sctk:`` (EPW epw-sctk, module supercond_iso_sctk) or ``eres:`` (former branch epw-kel).
 
         Kernel values at E_F (``mu_c_0``, ``lambda_sf_0``) and, per temperature, the gap, Z, chi and mu - E_F at
         the first Matsubara frequency and the energy node of E_F.
         """
         number = r"([-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?)"
         result = {}
-        match = re.search(rf"eres: nodes\s+(\d+), at E_F: mu_C\(0\) =\s*{number},\s*lambda_sf\(0\) =\s*{number}", stdout)
+        match = re.search(rf"(?:eres|sctk): nodes\s+(\d+), at E_F: mu_C\(0\) =\s*{number},\s*lambda_sf\(0\) =\s*{number}", stdout)
         if match:
             result["nodes"] = int(match.group(1))
             result["mu_c_0"] = float(match.group(2))
             result["lambda_sf_0"] = float(match.group(3))
         rows = []
         for match in re.finditer(
-            rf"eres: T =\s*{number} K\s+Delta\(w_0, E_F\) =\s*{number} meV\s+Z =\s*{number}\s+chi =\s*{number}"
+            rf"(?:eres|sctk): T =\s*{number} K\s+Delta\(w_0, E_F\) =\s*{number} meV\s+Z =\s*{number}\s+chi =\s*{number}"
             rf" meV\s+mu - E_F =\s*{number} meV\s+iterations\s+(\d+)\s+converged\s+([TF])",
             stdout,
         ):
