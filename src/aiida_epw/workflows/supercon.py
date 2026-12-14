@@ -8,7 +8,7 @@ from aiida.engine import WorkChain, while_, if_, append_
 
 from aiida_quantumespresso.workflows.protocols.utils import ProtocolMixin
 
-from aiida_epw.calculations.epw import serialize_restart_type
+from aiida_epw.calculations.epw import serialize_read_from
 from aiida_epw.workflows.base import EpwBaseWorkChain
 from aiida_epw.data import A2fData
 
@@ -122,6 +122,8 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
                 "qfpoints",
                 "kfpoints",
                 "restart_type",
+                "read_from",
+                "resume",
             ),
             namespace_options={
                 "help": (
@@ -141,6 +143,8 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
                 "qfpoints_distance",
                 "kfpoints_factor",
                 "restart_type",
+                "read_from",
+                "resume",
             ),
             namespace_options={
                 "help": (
@@ -160,6 +164,8 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
                 "qfpoints_distance",
                 "kfpoints_factor",
                 "restart_type",
+                "read_from",
+                "resume",
             ),
             namespace_options={
                 "help": (
@@ -288,6 +294,8 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
             analytical_continuation = epw_inputs.pop("analytical_continuation", None)
             epw_inputs.pop("calculation_type", None)
             epw_inputs.pop("restart_type", None)
+            epw_inputs.pop("read_from", None)
+            epw_inputs.pop("resume", None)
 
             # Check which input ports are supported by EpwBaseWorkChain dynamically for cross-branch compatibility
             base_inputs = EpwBaseWorkChain.spec().inputs
@@ -403,7 +411,7 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
         inputs.kfpoints_factor = self.inputs.epw_interp.kfpoints_factor
         inputs.qfpoints_distance = self.ctx.interpolation_list.pop()
 
-        inputs.restart_type = serialize_restart_type("ephwrite")
+        inputs.read_from = serialize_read_from("wannier")
 
         if self.ctx.degaussq:
             parameters = inputs.parameters.get_dict()
@@ -472,7 +480,7 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
         inputs.kfpoints = parent_folder_epw.creator.inputs.kfpoints
         inputs.qfpoints = parent_folder_epw.creator.inputs.qfpoints
 
-        inputs.restart_type = serialize_restart_type("ephread")
+        inputs.read_from = serialize_read_from("fine")
 
         if self.ctx.degaussq:
             parameters = inputs.parameters.get_dict()
@@ -510,7 +518,7 @@ class SuperConWorkChain(ProtocolMixin, WorkChain):
         inputs.kfpoints = parent_folder_epw.creator.inputs.kfpoints
         inputs.qfpoints = parent_folder_epw.creator.inputs.qfpoints
 
-        inputs.restart_type = serialize_restart_type("ephread")
+        inputs.read_from = serialize_read_from("fine")
 
         inputs.metadata.call_link_label = "epw_final_aniso"
         workchain_node = self.submit(EpwBaseWorkChain, **inputs)

@@ -13,6 +13,9 @@ try:
     HAS_RESTART_TYPE = True
 except ImportError:
     HAS_RESTART_TYPE = False
+from aiida.common import AttributeDict
+
+from aiida_epw.common.types import ReadFrom
 from aiida_epw.workflows.base import EpwBaseWorkChain
 
 
@@ -114,11 +117,9 @@ def test_handle_pade_approximants(aiida_localhost):
     # npade should be reduced to 25 to achieve N=200 with nsiw=800
     assert input_epw["npade"] == 25
 
-    # Restart settings should be set
-    if HAS_RESTART_TYPE:
-        assert workchain.ctx.inputs.restart_type == RestartType.EPHREAD
-    else:
-        assert input_epw.get("epwread") is True
+    # the next attempt reads the fine-grid matrix elements of the failed calculation
+    assert workchain.ctx.inputs.read_from.get_member() is ReadFrom.FINE
+    assert workchain.ctx.inputs.resume.value is False
     assert workchain.ctx.inputs.parent_folder_epw == calc.outputs.remote_folder
 
 
@@ -489,7 +490,7 @@ def test_handle_cannot_bracket_ef_updates_fermi_energy():
 
         def __init__(self):
             self.ctx = type("Context", (), {})()
-            self.ctx.inputs = type("Inputs", (), {})()
+            self.ctx.inputs = AttributeDict()
             self.report_messages = []
 
         def report(self, message):
@@ -521,35 +522,24 @@ def test_handle_cannot_bracket_ef_updates_fermi_energy():
 
 
 @pytest.mark.parametrize(
-    ("restart_type", "expected_restart_type"),
+    ("start", "switched"),
     (
-        ("NONE", "EPWREAD"),
-        ("EPHWRITE", "EPHREAD"),
-        ("EPHWRITE_RESTART", "EPHREAD"),
+        ({"read_from": "none"}, True),
+        ({"read_from": "epb"}, True),
+        ({"read_from": "wannier"}, False),
+        ({"restart_type": "none"}, True),
     ),
 )
-def test_handle_cannot_bracket_ef_switches_writer_restart_to_reader(
-    restart_type, expected_restart_type
-):
-    """Test that Fermi-level recovery reuses files from the failed calculation."""
-
-    class MockRestartType(enum.Enum):
-        NONE = "none"
-        EPHWRITE = "ephwrite"
-        EPHREAD = "ephread"
-        EPHWRITE_RESTART = "ephwrite_restart"
-        EPWREAD = "epwread"
-
-    class RestartTypeNode:
-        def get_member(self):
-            return MockRestartType[restart_type]
+def test_handle_cannot_bracket_ef_reads_failed_calculation(start, switched):
+    """Fermi-level recovery reads the Wannier representation written by the failed calculation."""
+    from aiida_epw.calculations.epw import serialize_read_from, serialize_restart_type
 
     class MockWorkChain:
         exit_codes = EpwBaseWorkChain.exit_codes
 
         def __init__(self):
             self.ctx = type("Context", (), {})()
-            self.ctx.inputs = type("Inputs", (), {})()
+            self.ctx.inputs = AttributeDict()
             self.report_messages = []
 
         def report(self, message):
@@ -562,7 +552,11 @@ def test_handle_cannot_bracket_ef_switches_writer_restart_to_reader(
 
     workchain = MockWorkChain()
     workchain.ctx.inputs.parameters = orm.Dict(dict={"INPUTEPW": {}})
-    workchain.ctx.inputs.restart_type = RestartTypeNode()
+    workchain.ctx.inputs.parent_folder_nscf = object()
+    if "read_from" in start:
+        workchain.ctx.inputs.read_from = serialize_read_from(start["read_from"])
+    else:
+        workchain.ctx.inputs.restart_type = serialize_restart_type(start["restart_type"])
     calculation = type("Calculation", (), {})()
     calculation.outputs = type("Outputs", (), {})()
     calculation.outputs.output_parameters = orm.Dict(
@@ -573,9 +567,15 @@ def test_handle_cannot_bracket_ef_switches_writer_restart_to_reader(
     report = workchain.handle_cannot_bracket_ef.__wrapped__(calculation)
 
     assert report.exit_code.status == 0
-    assert workchain.ctx.inputs.restart_type == MockRestartType[expected_restart_type]
-    assert workchain.ctx.inputs.parent_folder_epw is calculation.outputs.remote_folder
-    assert expected_restart_type in workchain.report_messages[-1]
+    if switched:
+        assert workchain.ctx.inputs.read_from.get_member() is ReadFrom.WANNIER
+        assert "restart_type" not in workchain.ctx.inputs
+        assert "parent_folder_nscf" not in workchain.ctx.inputs
+        assert workchain.ctx.inputs.parent_folder_epw is calculation.outputs.remote_folder
+        assert "wannier" in workchain.report_messages[-1]
+    else:
+        assert workchain.ctx.inputs.read_from.get_member() is ReadFrom.WANNIER
+        assert "parent_folder_epw" not in workchain.ctx.inputs
 
 
 def test_handle_cannot_bracket_ef_does_not_repeat_unchanged_input():
@@ -586,7 +586,7 @@ def test_handle_cannot_bracket_ef_does_not_repeat_unchanged_input():
 
         def __init__(self):
             self.ctx = type("Context", (), {})()
-            self.ctx.inputs = type("Inputs", (), {})()
+            self.ctx.inputs = AttributeDict()
             self.report_messages = []
 
         def report(self, message):

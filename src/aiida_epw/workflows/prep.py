@@ -277,6 +277,8 @@ class EpwPrepWorkChain(ProtocolMixin, WorkChain):
                 "parent_folder_epw",
                 "parent_folder_chk",
                 "restart_type",
+                "read_from",
+                "resume",
             ),
             namespace_options={"help": "Inputs for the `EpwBaseWorkChain`."},
         )
@@ -294,6 +296,8 @@ class EpwPrepWorkChain(ProtocolMixin, WorkChain):
                 "kfpoints_factor",
                 "parent_folder_epw",
                 "restart_type",
+                "read_from",
+                "resume",
             ),
             namespace_options={
                 "help": "Inputs namespace for `EpwBaseWorkChain` that runs the `epw.x` calculation in interpolation mode, i.e. the interpolated electron and phonon band structures."
@@ -1196,9 +1200,9 @@ class EpwPrepWorkChain(ProtocolMixin, WorkChain):
 
         inputs.metadata.call_link_label = "epw_base"
 
-        from aiida_epw.common.types import RestartType
+        from aiida_epw.common.types import ReadFrom
 
-        inputs.restart_type = RestartType.NONE
+        inputs.read_from = ReadFrom.NONE
 
         workchain_node = self.submit(EpwBaseWorkChain, **inputs)
         self.report(
@@ -1277,9 +1281,9 @@ class EpwPrepWorkChain(ProtocolMixin, WorkChain):
         inputs.parent_folder_epw = self.ctx.workchain_epw.outputs.remote_folder
         inputs.metadata.call_link_label = "epw_bands"
 
-        from aiida_epw.common.types import RestartType
+        from aiida_epw.common.types import ReadFrom
 
-        inputs.restart_type = RestartType.EPWREAD
+        inputs.read_from = ReadFrom.WANNIER
 
         workchain_node = self.submit(EpwBaseWorkChain, **inputs)
         self.report(

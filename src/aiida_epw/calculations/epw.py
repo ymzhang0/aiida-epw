@@ -29,6 +29,7 @@ from aiida_epw.data import (
     LambdaFSData,
 )
 
+from aiida_epw.common.types import ReadFrom
 from aiida_epw.tools.workchain import get_parent_ph_qpoint_ibz_count
 
 
@@ -55,6 +56,17 @@ def serialize_restart_type(value):
                 f"{[member.value for member in RestartType]}"
             ) from exception
     raise TypeError(f"Cannot serialize {value} to EnumData of RestartType")
+
+
+def serialize_read_from(value):
+    """Serialize a ``ReadFrom`` member or its value string to the AiiDA enum input ``read_from``."""
+    from aiida.orm import EnumData
+
+    from aiida_epw.common.types import to_read_from
+
+    if isinstance(value, EnumData):
+        return value
+    return EnumData(to_read_from(value))
 
 
 class EpwCalculation(NamelistsCalculation):
@@ -133,13 +145,36 @@ class EpwCalculation(NamelistsCalculation):
             help="Parameters for the `epw.x` input file.",
         )
         spec.input(
+            "read_from",
+            valid_type=orm.EnumData,
+            required=False,
+            serializer=serialize_read_from,
+            help=(
+                "Stage of an earlier EPW run that this calculation starts from: `none` (from scratch, "
+                "with the nscf, chk and ph parents), `epb` (coarse Bloch matrix elements), `wannier` "
+                "(Wannier representation, prefix.epmatwp) or `fine` (fine-grid matrix elements, "
+                "prefix.ephmat). Every value but `none` reads `parent_folder_epw`. It sets the read "
+                "flags of INPUTEPW; a conflicting explicit value in `parameters` is an error."
+            ),
+        )
+        spec.input(
+            "resume",
+            valid_type=orm.Bool,
+            required=False,
+            serializer=to_aiida_type,
+            help=(
+                "Continue an interrupted run of `parent_folder_epw` from its checkpoint "
+                "(INPUTEPW restart = .true., restart.fmt). Needs a `read_from` other than `none`."
+            ),
+        )
+        spec.input(
             "restart_type",
             valid_type=orm.EnumData,
             required=False,
             serializer=serialize_restart_type,
             help=(
-                "EPW run/restart mode: none, ephwrite, ephread, "
-                "ephwrite_restart, ephread_restart, or epwread."
+                "Deprecated: use `read_from` and `resume`. Former run mode (none, ephwrite, ephread, "
+                "ephwrite_restart, ephread_restart, epwread), translated to `read_from` and `resume`."
             ),
         )
         spec.input(
@@ -442,7 +477,6 @@ class EpwCalculation(NamelistsCalculation):
     @classmethod
     def validate_restart_inputs(cls, parameters, inputs):
         """Validate restart-related input combinations against the EPW parameters."""
-        from aiida_epw.common.types import RestartType
 
         inputepw = parameters["INPUTEPW"]
         if inputepw.get("wannierize", False):
@@ -459,29 +493,116 @@ class EpwCalculation(NamelistsCalculation):
                 )
             return
 
-        restart_type = (
-            inputs["restart_type"].get_member() if "restart_type" in inputs else None
-        )
-        parent_restart_types = (
-            RestartType.EPHWRITE,
-            RestartType.EPHREAD,
-            RestartType.EPHWRITE_RESTART,
-            RestartType.EPHREAD_RESTART,
-            RestartType.EPWREAD,
-        )
-        uses_parent = restart_type in parent_restart_types
+        run_mode = cls.get_run_mode(inputs)
         has_parent = "parent_folder_epw" in inputs
-
-        if uses_parent != has_parent:
-            if uses_parent:
+        if run_mode is None:
+            if has_parent:
                 raise exceptions.InputValidationError(
-                    f"`parent_folder_epw` must be specified when "
-                    f"restart_type is '{restart_type.value}'."
+                    "`read_from` must be set to the stage read from `parent_folder_epw` "
+                    "when `parent_folder_epw` is provided."
                 )
+            return
+
+        read_from, resume = run_mode
+        if read_from is ReadFrom.NONE:
+            if has_parent:
+                raise exceptions.InputValidationError(
+                    "`parent_folder_epw` cannot be specified when `read_from` is 'none'."
+                )
+            if resume:
+                raise exceptions.InputValidationError(
+                    "`resume` needs a run to continue: set `read_from` to the stage of "
+                    "`parent_folder_epw`."
+                )
+        elif not has_parent:
             raise exceptions.InputValidationError(
-                "`restart_type` must be set to a mode that reads an EPW parent "
-                "when `parent_folder_epw` is provided."
+                f"`parent_folder_epw` must be specified when `read_from` is '{read_from.value}'."
             )
+
+        # the flags that the run mode fixes must not be contradicted by explicit parameters; the
+        # deprecated restart_type keeps its former behaviour (its flags overwrite the parameters)
+        if "restart_type" in inputs:
+            return
+        inputepw = parameters["INPUTEPW"]
+        for key, value in cls.get_run_mode_flags(
+            read_from, resume, cls.is_eliashberg_run(inputepw, inputs)
+        ).items():
+            if key in inputepw and bool(inputepw[key]) is not value:
+                raise exceptions.InputValidationError(
+                    f"`parameters.INPUTEPW.{key}` = {inputepw[key]} contradicts `read_from` = "
+                    f"'{read_from.value}'"
+                    + (" with `resume`" if resume else "")
+                    + f", which needs {key} = {value}. Remove it from the parameters."
+                )
+
+    _ELIASHBERG_INPUTS = (
+        "momentum_dependence",
+        "full_bandwidth",
+        "real_axis",
+        "analytical_continuation",
+    )
+
+    @classmethod
+    def is_eliashberg_run(cls, inputepw, inputs):
+        """Return whether the run solves the Eliashberg equations (INPUTEPW or the Eliashberg inputs)."""
+        return bool(inputepw.get("eliashberg", False)) or any(
+            name in inputs for name in cls._ELIASHBERG_INPUTS
+        )
+
+    @staticmethod
+    def get_run_mode(inputs):
+        """Return ``(read_from, resume)`` of the inputs, or ``None`` if no run mode is given.
+
+        ``restart_type`` (deprecated) is translated; it cannot be combined with ``read_from`` or ``resume``.
+        """
+        from aiida_epw.common.types import LEGACY_RESTART_TYPES, to_read_from
+
+        has_new = "read_from" in inputs or "resume" in inputs
+        if "restart_type" in inputs:
+            if has_new:
+                raise exceptions.InputValidationError(
+                    "`restart_type` is deprecated and cannot be combined with `read_from` or `resume`."
+                )
+            warnings.warn(
+                "`restart_type` is deprecated: use `read_from` and `resume`.",
+                AiidaDeprecationWarning,
+                stacklevel=2,
+            )
+            restart_type = inputs["restart_type"]
+            if hasattr(restart_type, "get_member"):
+                restart_type = restart_type.get_member()
+            return LEGACY_RESTART_TYPES[restart_type]
+        if not has_new:
+            return None
+        read_from = (
+            to_read_from(inputs["read_from"]) if "read_from" in inputs else ReadFrom.NONE
+        )
+        resume = False
+        if "resume" in inputs:
+            resume = inputs["resume"]
+            resume = bool(resume.value if hasattr(resume, "value") else resume)
+        return read_from, resume
+
+    @staticmethod
+    def get_run_mode_flags(read_from, resume, eliashberg):
+        """INPUTEPW flags fixed by the run mode (see ``READ_FROM_FLAGS``).
+
+        An Eliashberg run writes the fine-grid matrix elements (prefix.ephmat) unless it reads them;
+        ``resume`` sets ``restart``.
+        """
+        from aiida_epw.common.types import READ_FROM_FLAGS
+
+        flags = dict(READ_FROM_FLAGS[read_from])
+        if read_from is ReadFrom.FINE:
+            if eliashberg:
+                # prefix.ephmat is read: no interpolation, nothing rewritten
+                flags.update({"elph": False, "ep_coupling": False, "ephwrite": False})
+        elif eliashberg:
+            flags["ephwrite"] = True
+        if resume:
+            # without resume, restart is left as given: epw.x starts afresh when there is no restart.fmt
+            flags["restart"] = True
+        return flags
 
     @staticmethod
     def has_manual_projections(inputepw):
@@ -740,6 +861,43 @@ class EpwCalculation(NamelistsCalculation):
             )
             inputepw_parameters["nstemp"] = self._MAX_NSTEMP
 
+    def set_run_mode_parameters(self, inputepw_parameters):
+        """Set the INPUTEPW flags of the run mode (``read_from``, ``resume``).
+
+        The flags fixed by the run mode overwrite the parameters (a contradiction was already refused
+        by the validation); ``READ_FROM_DEFAULTS`` only fill in keys that are not given.
+        """
+        from aiida_epw.common.types import READ_FROM_DEFAULTS
+
+        run_mode = self.get_run_mode(self.inputs)
+        if run_mode is None:
+            return
+        if "restart_type" in self.inputs:
+            # deprecated input: the former flags, unchanged
+            from aiida_epw.common.types import LEGACY_RESTART_FLAGS, RestartType
+
+            restart_type = self.inputs.restart_type.get_member()
+            inputepw_parameters.update(LEGACY_RESTART_FLAGS[restart_type])
+            if restart_type is RestartType.EPWREAD:
+                inputepw_parameters.setdefault("restart", False)
+            if restart_type in (RestartType.EPHREAD, RestartType.EPHREAD_RESTART) and inputepw_parameters.get(
+                "scattering", False
+            ):
+                inputepw_parameters["epmatkqread"] = True
+            return
+        read_from, resume = run_mode
+        eliashberg = self.is_eliashberg_run(inputepw_parameters, self.inputs)
+        inputepw_parameters.update(self.get_run_mode_flags(read_from, resume, eliashberg))
+        for key, value in READ_FROM_DEFAULTS[read_from].items():
+            inputepw_parameters.setdefault(key, value)
+        if (
+            read_from is ReadFrom.FINE
+            and not eliashberg
+            and inputepw_parameters.get("scattering", False)
+        ):
+            # transport: the fine-grid matrix elements of the parent are prefix.epmatkq*
+            inputepw_parameters.setdefault("epmatkqread", True)
+
     def prepare_input_parameters(self, folder, parameters):
         """Populate plugin-managed EPW parameters before writing the input file."""
         inputepw_parameters = parameters["INPUTEPW"]
@@ -788,57 +946,7 @@ class EpwCalculation(NamelistsCalculation):
                     inputepw_parameters["lpade"] = False
                     inputepw_parameters["lacon"] = False
 
-        if "restart_type" in self.inputs:
-            from aiida_epw.common.types import RestartType
-
-            restart_type = self.inputs.restart_type.get_member()
-            if restart_type is RestartType.NONE:
-                inputepw_parameters.update(
-                    {
-                        "epwread": False,
-                        "epwwrite": True,
-                        "restart": False,
-                        "ep_coupling": True,
-                        "elph": True,
-                        "epbwrite": True,
-                        "epbread": False,
-                    }
-                )
-            elif restart_type in (RestartType.EPHWRITE, RestartType.EPHWRITE_RESTART):
-                inputepw_parameters.update(
-                    {
-                        "epwread": True,
-                        "epwwrite": False,
-                        "restart": restart_type is RestartType.EPHWRITE_RESTART,
-                        "ep_coupling": True,
-                        "elph": True,
-                        "ephwrite": True,
-                    }
-                )
-            elif restart_type in (RestartType.EPHREAD, RestartType.EPHREAD_RESTART):
-                inputepw_parameters.update(
-                    {
-                        "epwread": True,
-                        "restart": restart_type is RestartType.EPHREAD_RESTART,
-                        "ep_coupling": False,
-                        "elph": False,
-                        "ephwrite": False,
-                    }
-                )
-                if inputepw_parameters.get("scattering", False):
-                    inputepw_parameters["epmatkqread"] = True
-            elif restart_type is RestartType.EPWREAD:
-                inputepw_parameters.update(
-                    {
-                        "epwread": True,
-                        "epwwrite": False,
-                        "epbwrite": False,
-                        "epbread": False,
-                        "ep_coupling": True,
-                        "elph": True,
-                    }
-                )
-                inputepw_parameters.setdefault("restart", False)
+        self.set_run_mode_parameters(inputepw_parameters)
 
         inputepw_parameters["outdir"] = self._OUTPUT_SUBFOLDER
         inputepw_parameters["dvscf_dir"] = self._FOLDER_SAVE
@@ -1063,6 +1171,9 @@ class EpwCalculation(NamelistsCalculation):
         ]
         if parameters["INPUTEPW"].get("restart", False):
             file_list.append("restart.fmt")
+        if parameters["INPUTEPW"].get("epbread", False):
+            # coarse-grid Bloch matrix elements, one file per pool
+            file_list.append(f"{self._OUTPUT_SUBFOLDER}/{self._PREFIX}.epb*")
 
         if parameters["INPUTEPW"].get("epwread", False) and parameters["INPUTEPW"].get(
             "elph", False

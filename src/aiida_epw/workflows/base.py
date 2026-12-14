@@ -82,6 +82,22 @@ def validate_inputs(  # pylint: disable=unused-argument,inconsistent-return-stat
     return None
 
 
+def set_read_from(inputs, calculation, read_from, resume=False):
+    """Let the next attempt in ``inputs`` start from ``calculation`` at the stage ``read_from``.
+
+    The lower-level parents (nscf, chk, ph) are dropped: everything is read from the EPW parent. The
+    deprecated ``restart_type`` is replaced by ``read_from`` and ``resume``.
+    """
+    from aiida_epw.calculations.epw import serialize_read_from
+
+    for name in ("restart_type", "parent_folder_nscf", "parent_folder_chk", "parent_folder_ph"):
+        if name in inputs:
+            inputs.pop(name)
+    inputs.read_from = serialize_read_from(read_from)
+    inputs.resume = orm.Bool(resume)
+    inputs.parent_folder_epw = calculation.outputs.remote_folder
+
+
 class EpwBaseWorkChain(ProtocolMixin, BaseRestartWorkChain):
     """BaseWorkchain to run a epw.x calculation."""
 
@@ -513,21 +529,15 @@ class EpwBaseWorkChain(ProtocolMixin, BaseRestartWorkChain):
         # A recovered Fermi level must be read from the failed calculation on
         # the next attempt.  Preserve the available coarse-grid data by
         # changing writer restarts to their corresponding reader modes.
-        restart_type_node = getattr(self.ctx.inputs, "restart_type", None)
-        restart_type = (
-            restart_type_node.get_member() if restart_type_node is not None else None
-        )
-        next_restart_type = {
-            "NONE": "EPWREAD",
-            "EPHWRITE": "EPHREAD",
-            "EPHWRITE_RESTART": "EPHREAD",
-        }.get(getattr(restart_type, "name", None))
-        if next_restart_type is not None:
-            self.ctx.inputs.restart_type = restart_type.__class__[next_restart_type]
-            self.ctx.inputs.parent_folder_epw = calculation.outputs.remote_folder
+        # The recovered Fermi level is read on the next attempt from the failed calculation, which
+        # has written the Wannier representation if it started from scratch or from .epb files.
+        from aiida_epw.common.types import ReadFrom
+
+        run_mode = EpwCalculation.get_run_mode(self.ctx.inputs)
+        if run_mode is not None and run_mode[0] in (ReadFrom.NONE, ReadFrom.EPB):
+            set_read_from(self.ctx.inputs, calculation, ReadFrom.WANNIER)
             action_taken = (
-                f"{action_taken} Switched restart type from "
-                f"{restart_type.name} to {next_restart_type}."
+                f"{action_taken} Switched read_from from {run_mode[0].value} to wannier."
             )
 
         self.report_error_handled(calculation, action_taken)
@@ -645,14 +655,10 @@ class EpwBaseWorkChain(ProtocolMixin, BaseRestartWorkChain):
                 True, self.exit_codes.ERROR_KNOWN_UNRECOVERABLE_FAILURE
             )
 
-        try:
-            from aiida_epw.common.types import RestartType
+        from aiida_epw.common.types import ReadFrom
 
-            self.ctx.inputs.restart_type = RestartType.EPHREAD
-        except ImportError:
-            parameters.setdefault("INPUTEPW", {})["epwread"] = True
         self.ctx.inputs.parameters = orm.Dict(parameters)
-        self.ctx.inputs.parent_folder_epw = calculation.outputs.remote_folder
+        set_read_from(self.ctx.inputs, calculation, ReadFrom.FINE)
 
         self.report_error_handled(calculation, action_taken)
         return ProcessHandlerReport(True)

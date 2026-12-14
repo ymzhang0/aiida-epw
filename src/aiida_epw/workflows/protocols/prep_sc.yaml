@@ -57,7 +57,6 @@ default_inputs:
         fsthick: 100
         phonselfen: False
         temps: 300
-    restart_type: wannierize
   epw_bands:
     options:
       resources:
@@ -66,7 +65,6 @@ default_inputs:
     parameters:
       INPUTEPW:
         band_plot: True
-    restart_type: epwread
 default_protocol: moderate
 protocols:
   moderate:

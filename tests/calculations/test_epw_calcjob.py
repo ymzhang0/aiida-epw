@@ -621,3 +621,138 @@ def test_epw_restart_type_parameter(
 
     for entry in expected_entries:
         assert entry in input_contents
+
+
+def _staged(calc_info):
+    """Destination paths of all remote copies and symlinks of a calculation."""
+    return [entry[2] for entry in calc_info.remote_copy_list + calc_info.remote_symlink_list]
+
+
+@pytest.mark.parametrize(
+    ("read_from", "resume", "eliashberg", "expected_entries", "expected_staged"),
+    [
+        (
+            "none",
+            False,
+            False,
+            ("epbread = .false.", "epwread = .false.", "epbwrite = .true.", "epwwrite = .true."),
+            (),
+        ),
+        (
+            "epb",
+            False,
+            False,
+            ("epbread = .true.", "epwread = .false.", "epwwrite = .true."),
+            ("out/aiida.epb*",),
+        ),
+        (
+            "wannier",
+            False,
+            True,
+            ("epwread = .true.", "elph = .true.", "ephwrite = .true.", "epwwrite = .false."),
+            ("out/aiida.epmatwp",),
+        ),
+        (
+            "fine",
+            False,
+            True,
+            ("epwread = .true.", "elph = .false.", "ep_coupling = .false.", "ephwrite = .false."),
+            ("out/aiida.ephmat",),
+        ),
+        (
+            "wannier",
+            True,
+            False,
+            ("epwread = .true.", "restart = .true."),
+            ("restart.fmt",),
+        ),
+    ],
+)
+def test_epw_read_from_resume(
+    fixture_sandbox,
+    fixture_localhost,
+    generate_calc_job,
+    generate_inputs_epw,
+    generate_remote_data,
+    read_from,
+    resume,
+    eliashberg,
+    expected_entries,
+    expected_staged,
+):
+    """`read_from` sets the read flags and the staged files; `resume` adds the checkpoint."""
+    extra = {}
+    if read_from != "none":
+        extra["parent_folder_epw"] = generate_remote_data(fixture_localhost, "/remote/epw")
+    if resume:
+        extra["resume"] = orm.Bool(True)
+    if eliashberg:
+        extra["momentum_dependence"] = orm.Bool(False)
+    inputs = generate_inputs_epw(read_from=read_from, parameters={"INPUTEPW": {}}, **extra)
+
+    calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+    input_contents = Path(fixture_sandbox.abspath, "aiida.in").read_text()
+
+    for entry in expected_entries:
+        assert entry in input_contents
+    staged = _staged(calc_info)
+    for path in expected_staged:
+        assert path in staged
+    if read_from != "fine":
+        assert "out/aiida.ephmat" not in staged
+
+
+def test_epw_read_from_conflicting_parameter(
+    fixture_sandbox, fixture_localhost, generate_calc_job, generate_inputs_epw, generate_remote_data
+):
+    """An explicit flag that contradicts `read_from` is refused instead of silently overwritten."""
+    inputs = generate_inputs_epw(
+        read_from="fine",
+        momentum_dependence=orm.Bool(False),
+        parameters={"INPUTEPW": {"elph": True}},
+        parent_folder_epw=generate_remote_data(fixture_localhost, "/remote/epw"),
+    )
+    with pytest.raises(ValueError, match="elph"):
+        generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+
+
+@pytest.mark.parametrize(
+    ("extra", "with_parent", "message"),
+    [
+        ({"read_from": "none", "resume": True}, False, "resume"),
+        ({"read_from": "wannier"}, False, "parent_folder_epw"),
+        ({}, True, "read_from"),
+        ({"read_from": "wannier", "restart_type": "ephread"}, True, "deprecated"),
+    ],
+)
+def test_epw_read_from_invalid_combinations(
+    fixture_sandbox,
+    fixture_localhost,
+    generate_calc_job,
+    generate_inputs_epw,
+    generate_remote_data,
+    extra,
+    with_parent,
+    message,
+):
+    """Run modes that cannot be staged consistently are refused."""
+    if with_parent:
+        extra = {**extra, "parent_folder_epw": generate_remote_data(fixture_localhost, "/remote/epw")}
+    inputs = generate_inputs_epw(parameters={"INPUTEPW": {}}, **extra)
+    with pytest.raises(ValueError, match=message):
+        generate_calc_job(fixture_sandbox, "epw.epw", inputs)
+
+
+def test_epw_restart_type_deprecated(
+    fixture_sandbox, fixture_localhost, generate_calc_job, generate_inputs_epw, generate_remote_data
+):
+    """The former `restart_type` still works and warns."""
+    from aiida.common.warnings import AiidaDeprecationWarning
+
+    inputs = generate_inputs_epw(
+        restart_type="ephread",
+        parameters={"INPUTEPW": {}},
+        parent_folder_epw=generate_remote_data(fixture_localhost, "/remote/epw"),
+    )
+    with pytest.warns(AiidaDeprecationWarning, match="restart_type"):
+        generate_calc_job(fixture_sandbox, "epw.epw", inputs)

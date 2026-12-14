@@ -18,7 +18,7 @@ default_inputs:
         num_machines: 1
       max_wallclock_seconds: 43200  # Twelve hours
       withmpi: True
-    restart_type: ephwrite
+    read_from: wannier
     momentum_dependence: False
     analytical_continuation: pade
     parameters:
@@ -46,12 +46,10 @@ default_inputs:
         num_machines: 1
       max_wallclock_seconds: 43200  # Twelve hours
       withmpi: True
-    restart_type: ephread
+    read_from: fine
     parameters:
       INPUTEPW:
         eliashberg: True
-        elph: True
-        ep_coupling: True
         conv_thr_iaxis: 0.01
         elecselfen: False
         etf_mem: 1
@@ -72,12 +70,10 @@ default_inputs:
         num_machines: 1
       max_wallclock_seconds: 43200  # Twelve hours
       withmpi: True
-    restart_type: ephread
+    read_from: fine
     parameters:
       INPUTEPW:
         eliashberg: True
-        elph: True
-        ep_coupling: True
         conv_thr_iaxis: 0.01
         elecselfen: False
         etf_mem: 1
