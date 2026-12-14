@@ -57,3 +57,19 @@ def test_parse_eres_stdout():
     assert result["temperatures"][0]["delta_meV"] == 1.29012
     assert result["temperatures"][1]["converged"] is False
     assert EpwParser.parse_eres_stdout("no eres here") == {}
+
+
+def test_parse_sctk_stdout_energy_bins():
+    """Summary line of EPW epw-sctk after the rename of nodes to energy bins."""
+    from aiida_epw.parsers.epw import EpwParser
+
+    stdout = (
+        "     sctk: energy bins  45 (fbw_ebin: w0 = 0.100 eV, r = 0.330, wmax = 2.000 eV)\n"
+        "     sctk: energy bins  45, at E_F: mu_C(0) =  0.4168,  lambda_sf(0) =  0.0965\n"
+        "     sctk: T =   5.000 K  Delta(w_0, E_F) =    1.31092 meV  Z =  1.9432  chi =   -11.473 meV"
+        "  mu - E_F =    -6.577 meV  iterations   21  converged T\n"
+    )
+    result = EpwParser.parse_eres_stdout(stdout)
+    assert result["energy_bins"] == 45
+    assert result["mu_c_0"] == 0.4168
+    assert result["temperatures"][0]["delta_meV"] == 1.31092

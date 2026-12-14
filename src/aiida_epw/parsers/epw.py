@@ -318,9 +318,15 @@ class EpwParser(BaseParser):
         """
         number = r"([-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?)"
         result = {}
-        match = re.search(rf"(?:eres|sctk): nodes\s+(\d+), at E_F: mu_C\(0\) =\s*{number},\s*lambda_sf\(0\) =\s*{number}", stdout)
+        # EPW epw-sctk prints "sctk: energy bins N, at E_F: ..."; earlier versions printed "nodes"
+        match = re.search(
+            rf"(?:eres|sctk): (?:energy bins|nodes)\s+(\d+), at E_F: mu_C\(0\) =\s*{number},\s*lambda_sf\(0\) =\s*{number}",
+            stdout,
+        )
         if match:
-            result["nodes"] = int(match.group(1))
+            result["energy_bins"] = int(match.group(1))
+            # former key, kept for the summaries of earlier runs
+            result["nodes"] = result["energy_bins"]
             result["mu_c_0"] = float(match.group(2))
             result["lambda_sf_0"] = float(match.group(3))
         rows = []

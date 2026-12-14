@@ -780,22 +780,40 @@ class EpwCalculation(NamelistsCalculation):
         cls.validate_eliashberg_parameters(inputepw, inputs)
         cls.validate_kel_parameters(inputepw, inputs)
 
-    @staticmethod
-    def validate_kel_parameters(inputepw, inputs):
+    # inputs of earlier EPW branches (epw-kel, epw-sctk before its renames) and their replacement
+    _SCTK_RENAMED_INPUTS = {
+        "de_sctk": "fbw_de",
+        "emin_sctk": "fbw_window(1)",
+        "emax_sctk": "fbw_window(2)",
+        "wstail": "fbw_asymptotic",
+        "zchi_coulomb": "chi_coulomb",
+        "scale_coulomb": "icoulomb = 3 (Coulomb kernel on) or icoulomb = 0",
+        "scale_sf": "lsf",
+        "lcoulomb": "icoulomb = 3",
+    }
+    _SCTK_REMOVED_INPUTS = (
+        "fila2f_sf", "fila2f_c", "filkel", "kel_sf", "kel_coulomb", "kel_only", "kel_ci_scale", "eres",
+        "eres_singular", "eres_de", "eres_emin", "eres_emax", "eres_nodes_emin", "eres_fswin", "eres_beta",
+        "eres_ndim", "eres_chi_sf", "eres_tail", "eres_scale_c", "eres_scale_sf", "eres_coul_z",
+    )
+
+    @classmethod
+    def validate_kel_parameters(cls, inputepw, inputs):
         """Validate the SCTK-kernel inputs of the EPW branch epw-sctk (`filsctk`)."""
-        removed = ("fila2f_sf", "fila2f_c", "filkel", "kel_sf", "kel_coulomb", "kel_only", "kel_ci_scale", "eres",
-                   "eres_singular", "eres_de", "eres_emin", "eres_emax", "eres_nodes_emin", "eres_fswin", "eres_beta",
-                   "eres_ndim", "eres_chi_sf", "eres_tail", "eres_scale_c", "eres_scale_sf", "eres_coul_z")
-        for key in removed:
+        for key, new in cls._SCTK_RENAMED_INPUTS.items():
+            if key in inputepw:
+                raise exceptions.InputValidationError(f"`{key}` was renamed in EPW epw-sctk: use `{new}`.")
+        for key in cls._SCTK_REMOVED_INPUTS:
             if key in inputepw:
                 raise exceptions.InputValidationError(
                     f"`{key}` is not an input of EPW any more (branch epw-sctk): energy resolution follows `fbw`, "
-                    "ci_scale is read from the SCTK files, and the options are q0_coulomb, de_sctk, emin_sctk, "
-                    "emax_sctk, chi_sf, zchi_coulomb, wstail, scale_coulomb, scale_sf, broyden_beta, broyden_ndim."
+                    "ci_scale is read from the SCTK files, and the options are q0_coulomb, fbw_de, fbw_window, "
+                    "fbw_ebin, fbw_asymptotic, chi_sf, chi_coulomb, icoulomb, lsf, broyden_beta, broyden_ndim."
                 )
+        fbw_only = ("fbw_asymptotic", "chi_coulomb")
         sctk = "sctk_nscf" in inputs or bool(inputs.get("sctk_kel"))
         if not sctk:
-            for key in ("wstail", "zchi_coulomb"):
+            for key in fbw_only:
                 if inputepw.get(key):
                     raise exceptions.InputValidationError(f"`{key}` needs the SCTK folders `sctk_nscf` and `sctk_kel`.")
             if "sctk_kernel" in inputs:
@@ -819,11 +837,24 @@ class EpwCalculation(NamelistsCalculation):
                 raise exceptions.InputValidationError(
                     f"The SCTK kernels need the input `{port} = {value}` (isotropic equations on the imaginary axis)."
                 )
-        for key in ("wstail", "zchi_coulomb"):
+        for key in fbw_only:
             if inputepw.get(key) and ("full_bandwidth" not in inputs or not inputs["full_bandwidth"].value):
                 raise exceptions.InputValidationError(f"`{key}` needs `full_bandwidth = True`.")
-        if inputepw.get("zchi_coulomb", 0) not in (0, 1, 2):
-            raise exceptions.InputValidationError("`zchi_coulomb` must be 0, 1 or 2.")
+        for key in ("chi_coulomb", "chi_sf"):
+            if inputepw.get(key, 0) not in (0, 1, 2):
+                raise exceptions.InputValidationError(f"`{key}` must be 0, 1 or 2.")
+        if inputepw.get("icoulomb", 0) not in (0, 3):
+            raise exceptions.InputValidationError(
+                "With the SCTK folders `icoulomb` is 0 (constant mu*) or 3 (SCTK Coulomb kernel)."
+            )
+        fbw_ebin = inputepw.get("fbw_ebin")
+        if fbw_ebin is not None and (len(fbw_ebin) != 3 or any(value <= 0 for value in fbw_ebin)):
+            raise exceptions.InputValidationError("`fbw_ebin` = w0, r, wmax: three positive numbers.")
+        fbw_window = inputepw.get("fbw_window")
+        if fbw_window is not None and not (len(fbw_window) == 2 and fbw_window[0] < 0 < fbw_window[1]):
+            raise exceptions.InputValidationError(
+                "`fbw_window` = lower, upper edge (eV, relative to E_F), below and above E_F."
+            )
 
     @staticmethod
     def validate_eliashberg_parameters(inputepw, inputs):

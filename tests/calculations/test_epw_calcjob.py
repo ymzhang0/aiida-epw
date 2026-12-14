@@ -981,9 +981,10 @@ def test_epw_spin_fluctuation_and_chi0_inputs(
                 "lchi0": True,
                 "chi0_ecut": 16.0,
                 "chi0_iw": [0.0333, 0.0989],
-                "eliashberg": True,
             }
         },
+        # the Eliashberg port sets INPUTEPW eliashberg (a plugin-managed keyword)
+        momentum_dependence=orm.Bool(False),
         qfpoints=generate_kpoints_list([[0.125, 0.125, 0.125], [0.125, 0.125, 0.375]]),
         fila2f=orm.SinglefileData(io.BytesIO(b"a2f"), filename="v.a2f"),
         chi0_fxc=orm.SinglefileData(io.BytesIO(b"ixc"), filename="ixc_g.bin"),
@@ -1047,7 +1048,7 @@ def _sctk_inputs(generate_inputs_epw, parameters, **ports):
 
 def test_epw_sctk_staging_fbw(fixture_sandbox, generate_calc_job, generate_inputs_epw):
     """The SCTK folders are symlinked into `sctk/`, `filsctk` is set, and FBW retrieves the eres outputs."""
-    inputs = _sctk_inputs(generate_inputs_epw, {"wstail": True}, full_bandwidth=orm.Bool(True))
+    inputs = _sctk_inputs(generate_inputs_epw, {"fbw_asymptotic": True, "chi_coulomb": 2, "icoulomb": 3}, full_bandwidth=orm.Bool(True))
     calc_info = generate_calc_job(fixture_sandbox, "epw.epw", inputs)
     with fixture_sandbox.open("aiida.in") as handle:
         content = handle.read()
@@ -1071,7 +1072,12 @@ def test_epw_sctk_fsr_is_valid(fixture_sandbox, generate_calc_job, generate_inpu
     "parameters, full_bandwidth, message",
     [
         ({"kel_ci_scale": 0.5}, True, "not an input of EPW any more"),
-        ({"wstail": True}, False, "full_bandwidth = True"),
+        ({"fbw_asymptotic": True}, False, "full_bandwidth = True"),
+        ({"wstail": True}, True, "use `fbw_asymptotic`"),
+        ({"zchi_coulomb": 2}, True, "use `chi_coulomb`"),
+        ({"chi_coulomb": 3}, True, "`chi_coulomb` must be 0, 1 or 2"),
+        ({"icoulomb": 1}, True, "`icoulomb` is 0"),
+        ({"fbw_ebin": [0.1, 0.33]}, True, "three positive numbers"),
         ({"elph": True}, True, "elph = .false."),
         ({"kel_sf": True}, True, "not an input of EPW any more"),
     ],
@@ -1085,8 +1091,8 @@ def test_epw_sctk_validation(generate_inputs_epw, parameters, full_bandwidth, me
 
 
 def test_epw_eres_needs_sctk(generate_inputs_epw):
-    """`wstail` without the SCTK folders is rejected."""
+    """`fbw_asymptotic` without the SCTK folders is rejected."""
     from aiida_epw.calculations.epw import EpwCalculation
 
-    inputs = generate_inputs_epw(parameters={"INPUTEPW": {"wstail": True}})
+    inputs = generate_inputs_epw(parameters={"INPUTEPW": {"fbw_asymptotic": True}})
     assert "needs the SCTK folders" in EpwCalculation.validate_inputs(inputs, None)
