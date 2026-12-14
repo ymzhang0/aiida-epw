@@ -174,7 +174,7 @@ class EpwDegausswConvWorkChain(ProtocolMixin, WorkChain):
 
         # Configure to write matrix elements
         inputs.calculation_type = "eliashberg"
-        inputs.restart_type = "ephwrite"
+        inputs.read_from = "wannier"
         inputs.momentum_dependence = False
         inputs.real_axis = False
         inputs.analytical_continuation = "pade"
@@ -217,7 +217,7 @@ class EpwDegausswConvWorkChain(ProtocolMixin, WorkChain):
             inputs = AttributeDict(base_inputs)
             # Configure to read matrix elements
             inputs.calculation_type = "eliashberg"
-            inputs.restart_type = "ephread"
+            inputs.read_from = "fine"
             inputs.momentum_dependence = False
             inputs.real_axis = False
             inputs.analytical_continuation = "pade"

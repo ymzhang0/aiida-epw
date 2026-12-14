@@ -540,7 +540,10 @@ def test_epw_stages_epw_restart_files_without_copying_epmatwp(
         "aiida.mmn",
         "aiida.bvec",
     }
-    copied_targets = {entry[2] for entry in calc_info.remote_copy_list}
+    # copied or, with the default symlink usage, symlinked
+    copied_targets = {
+        entry[2] for entry in calc_info.remote_copy_list + calc_info.remote_symlink_list
+    }
     assert expected_copied.issubset(copied_targets)
     assert EpwCalculation._OUTPUT_SUBFOLDER not in copied_targets
     assert Path(EpwCalculation._OUTPUT_SUBFOLDER).as_posix() not in copied_targets

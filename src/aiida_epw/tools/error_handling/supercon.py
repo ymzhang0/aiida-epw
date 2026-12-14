@@ -1,4 +1,4 @@
-"""Pade error-recovery helpers for EPW workflows."""
+"""Pade and walltime error-recovery helpers for EPW workflows."""
 
 from copy import deepcopy
 
@@ -184,3 +184,77 @@ def get_temperature_out_of_range_action():
         "Temperature reached phase transition (delta converged to zero). "
         "Finishing workchain successfully."
     )
+
+
+def prepare_walltime_recovery(parameters, output_parameters, run_mode, is_eliashberg):
+    """Return ``(parameters, next_run_mode, action)`` for an Eliashberg run that ran out of walltime.
+
+    ``run_mode`` and ``next_run_mode`` are ``(read_from, resume)`` pairs; ``parameters`` is ``None``
+    when the run cannot be recovered.
+
+    * Writing prefix.ephmat from the Wannier representation (``read_from`` = wannier): the next run
+      continues from the checkpoint of the failed one (``resume``, restart.fmt).
+    * Solving from prefix.ephmat (``read_from`` = fine): the temperatures that finished are removed
+      and the rest is solved again.
+    * A run from scratch has no checkpoint to continue from.
+    """
+    from aiida_epw.common.types import ReadFrom
+
+    unsupported = (
+        None,
+        None,
+        "Walltime reached but this calculation or run mode is not supported for auto-recovery. Aborting.",
+    )
+    if not is_eliashberg or run_mode is None:
+        return unsupported
+    read_from, _ = run_mode
+
+    if read_from is ReadFrom.WANNIER:
+        return (
+            parameters,
+            (ReadFrom.WANNIER, True),
+            "Walltime reached while writing prefix.ephmat. Continuing from the checkpoint (resume).",
+        )
+
+    if read_from is ReadFrom.FINE:
+        outputs = output_parameters or {}
+        eliashberg_data = outputs.get("isotropic_eliashberg") or outputs.get("anisotropic_eliashberg") or {}
+        succeeded_temps = _get_succeeded_temperatures(eliashberg_data)
+        input_epw = parameters.get("INPUTEPW", {})
+        all_temps, is_linear_range = _get_input_temperatures(input_epw, eliashberg_data)
+        remaining_temps = [
+            temp for temp in all_temps if not any(abs(temp - succeeded) < 1.0e-4 for succeeded in succeeded_temps)
+        ]
+        if succeeded_temps and remaining_temps:
+            parameters = deepcopy(parameters)
+            input_epw_new = parameters.setdefault("INPUTEPW", {})
+            new_temps = (
+                [remaining_temps[0], remaining_temps[-1]]
+                if is_linear_range and len(remaining_temps) >= 2
+                else remaining_temps
+            )
+            input_epw_new["temps"] = (
+                " ".join(str(temp) for temp in new_temps) if isinstance(input_epw.get("temps"), str) else new_temps
+            )
+            input_epw_new["nstemp"] = len(remaining_temps)
+            input_epw_new.pop("tempsmin", None)
+            input_epw_new.pop("tempsmax", None)
+            return (
+                parameters,
+                (ReadFrom.FINE, False),
+                "Walltime reached while solving from prefix.ephmat. Removed successfully calculated "
+                f"temperatures: {succeeded_temps}. Restarting.",
+            )
+        return (
+            None,
+            None,
+            "Walltime reached while solving from prefix.ephmat but no temperature finished. Aborting.",
+        )
+
+    if read_from is ReadFrom.NONE:
+        return (
+            None,
+            None,
+            "Walltime reached during an Eliashberg run from scratch, which has no checkpoint. Aborting.",
+        )
+    return unsupported

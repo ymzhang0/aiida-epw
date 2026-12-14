@@ -614,3 +614,65 @@ def test_handle_cannot_bracket_ef_does_not_repeat_unchanged_input():
         report.exit_code.status
         == EpwBaseWorkChain.exit_codes.ERROR_KNOWN_UNRECOVERABLE_FAILURE.status
     )
+
+
+@pytest.mark.parametrize(
+    ("read_from", "expected"),
+    (
+        ("wannier", ("wannier", True)),
+        ("fine", ("fine", False)),
+        ("none", None),
+    ),
+)
+def test_handle_out_of_walltime(read_from, expected):
+    """Walltime recovery: resume ephmat writing, drop finished temperatures, or abort."""
+    from aiida_epw.calculations.epw import serialize_read_from
+
+    class MockWorkChain:
+        exit_codes = EpwBaseWorkChain.exit_codes
+
+        def __init__(self):
+            self.ctx = type("Context", (), {})()
+            self.ctx.inputs = AttributeDict()
+            self.report_messages = []
+
+        def report(self, message):
+            self.report_messages.append(message)
+
+        def report_error_handled(self, calculation, action):
+            self.report(action)
+
+        handle_out_of_walltime = EpwBaseWorkChain.handle_out_of_walltime
+
+    workchain = MockWorkChain()
+    workchain.ctx.inputs.parameters = orm.Dict(
+        dict={"INPUTEPW": {"eliashberg": True, "temps": [2.0, 4.0, 6.0], "nstemp": 3}}
+    )
+    workchain.ctx.inputs.read_from = serialize_read_from(read_from)
+    calculation = MagicMock()
+    calculation.outputs = AttributeDict()
+    calculation.outputs.output_parameters = orm.Dict(
+        dict={
+            "isotropic_eliashberg": {
+                "2.0": {"iterations": {"ethr": [0.1, 0.001], "znormi": [1.5], "deltai": [0.002]}}
+            }
+        }
+    )
+    calculation.outputs.remote_folder = object()
+
+    report = workchain.handle_out_of_walltime.__wrapped__(calculation)
+
+    if expected is None:
+        assert (
+            report.exit_code.status
+            == EpwBaseWorkChain.exit_codes.ERROR_KNOWN_UNRECOVERABLE_FAILURE.status
+        )
+        return
+    assert report.exit_code.status == 0
+    assert workchain.ctx.inputs.read_from.get_member() is ReadFrom(expected[0])
+    assert workchain.ctx.inputs.resume.value is expected[1]
+    assert workchain.ctx.inputs.parent_folder_epw is calculation.outputs.remote_folder
+    if read_from == "fine":
+        input_epw = workchain.ctx.inputs.parameters.get_dict()["INPUTEPW"]
+        assert input_epw["temps"] == [4.0, 6.0]
+        assert input_epw["nstemp"] == 2

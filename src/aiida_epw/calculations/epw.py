@@ -1323,6 +1323,11 @@ class EpwCalculation(NamelistsCalculation):
                         )
                     )
             else:
+                # read_from = fine: the DOS and a2F written with prefix.ephmat are read with it
+                file_list += [
+                    f"{self._OUTPUT_SUBFOLDER}/{self._OUTPUT_DOS_FILE}",
+                    self._OUTPUT_A2F_FILE,
+                ]
                 remote_symlink_list.append(
                     (
                         parent_folder_epw.computer.uuid,

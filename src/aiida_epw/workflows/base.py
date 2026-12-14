@@ -664,6 +664,39 @@ class EpwBaseWorkChain(ProtocolMixin, BaseRestartWorkChain):
         return ProcessHandlerReport(True)
 
     @process_handler(
+        priority=650,
+        exit_codes=[
+            EpwCalculation.exit_codes.ERROR_OUT_OF_WALLTIME,
+            EpwCalculation.exit_codes.ERROR_SCHEDULER_OUT_OF_WALLTIME,
+        ],
+    )
+    def handle_out_of_walltime(self, calculation):
+        """Handle exit codes 120 (scheduler walltime) and 400 (EPW walltime) of Eliashberg runs."""
+        parameters = self.ctx.inputs.parameters.get_dict()
+        is_eliashberg = EpwCalculation.is_eliashberg_run(
+            parameters.get("INPUTEPW", {}), self.ctx.inputs
+        )
+        parameters, next_run_mode, action_taken = (
+            supercon_error_handling.prepare_walltime_recovery(
+                parameters,
+                calculation.outputs.output_parameters.get_dict()
+                if "output_parameters" in calculation.outputs
+                else {},
+                EpwCalculation.get_run_mode(self.ctx.inputs),
+                is_eliashberg,
+            )
+        )
+        if parameters is None:
+            self.report_error_handled(calculation, action_taken)
+            return ProcessHandlerReport(
+                True, self.exit_codes.ERROR_KNOWN_UNRECOVERABLE_FAILURE
+            )
+        self.ctx.inputs.parameters = orm.Dict(parameters)
+        set_read_from(self.ctx.inputs, calculation, *next_run_mode)
+        self.report_error_handled(calculation, action_taken)
+        return ProcessHandlerReport(True)
+
+    @process_handler(
         priority=450,
         exit_codes=[EpwCalculation.exit_codes.ERROR_TEMPERATURE_OUT_OF_RANGE],
     )
